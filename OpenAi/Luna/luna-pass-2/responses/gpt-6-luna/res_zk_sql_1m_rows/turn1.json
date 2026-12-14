@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete arithmetization, folding-scheme (HyperNova / CCS) circuit architecture, and GPU-accelerated MSM/sumcheck memory layout to generate verifiable zero-knowledge proofs of GROUP BY + SUM SQL aggregations over 1,000,000 rows in under 2 seconds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_zk_sql_1m_rows",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-11527",
+      "started_order": 12241,
+      "ended_order": 12300
+    }
+  ],
+  "response": {
+    "id": "release-receipt-11527",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 67,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2253,
+      "output_tokens_details": {
+        "reasoning_tokens": 412
+      },
+      "total_tokens": 2320
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A sub-2-second proof is not a credible unconditional target. It depends heavily on the GPU, key width and domain, proof system implementation, and whether sorting or a sorted-input guarantee is available. In particular, a general `GROUP BY` over unsorted, arbitrary keys requires proving a grouping/permutation relation; that is likely to dominate the work. The design below makes those costs explicit rather than assuming them away.\n\n## 1. Statement and assumptions\n\nProve that a committed table of \\(N=1{,}000{,}000\\) rows, with rows \\((k_i,v_i)\\), produces the claimed `GROUP BY k SUM(v)` result.\n\nSpecify SQL semantics up front:\n\n- Whether `NULL` keys form a group, and whether `NULL` values are ignored by `SUM`.\n- Whether values are signed integers, decimals, or another type.\n- Whether overflow follows SQL behavior, is disallowed, or uses a wider result type.\n- Whether the database commitment and query are public. Usually the table commitment, query, and output are public; rows and intermediate witnesses are private.\n\nUse a prime field \\(\\mathbb F_p\\) with enough headroom that all constrained integer expressions have unique intended integer interpretations. For signed 64-bit values and up to one million rows, for example, constrain each value to signed 64-bit and each sum to signed 85-bit, then choose \\(p\\) comfortably larger than the maximum represented range. Range checks are essential: field equality alone does not prove integer equality.\n\nThe commitment must bind the prover to the exact input table. If it is a Merkle commitment, the proof must also establish that the rows used in the computation are its leaves; if it is a vector commitment, use its appropriate opening or commitment-consistency relation.\n\n## 2. Arithmetization: sorted rows and group boundaries\n\nThe most straightforward general-key construction uses a witness array sorted by key. Let the private sorted rows be \\((s_i,x_i)\\), and let the claimed output contain \\(M\\) groups \\((g_j,a_j)\\).\n\n### Sortedness and permutation\n\nConstrain the sorted keys to be nondecreasing, using a lexicographic comparison gadget for the chosen key representation. For a \\(w\\)-bit key, range-check its limbs and constrain the comparison with a standard bit-decomposition comparator.\n\nProve that the sorted rows are a permutation of the committed input rows. One option is a random-challenge grand-product argument: after committing to both row arrays, derive Fiat–Shamir challenges and check that the products of randomized row encodings agree, with running-product constraints. Use a collision-resistant encoding of the full row tuple into the field expression, and analyze the resulting soundness error. For stronger guarantees or a particular protocol implementation, use its supported permutation/lookup argument instead. The permutation check is not optional: sortedness by itself does not connect the sorted witness to the committed table.\n\n### Group boundaries and sums\n\nIntroduce one boundary bit \\(b_i\\) per sorted row. Set \\(b_0=1\\) and constrain\n\\[\nb_i = [i=0] \\lor [s_i\\ne s_{i-1}].\n\\]\nThe equality/inequality test must be implemented with range-constrained limbs and a sound zero-test gadget, not an unconstrained field inverse.\n\nFor each row, maintain a running sum \\(r_i\\):\n\\[\nr_0=x_0,\\qquad\nr_i =\n\\begin{cases}\nx_i & b_i=1,\\\\\nr_{i-1}+x_i & b_i=0.\n\\end{cases}\n\\]\nConstrain the reset/accumulate selection with Boolean \\(b_i\\), and range-check the relevant values and sums. At each group end, constrain the corresponding \\(g_j\\) and \\(a_j\\) to the group key and final running sum. Alternatively, write a group-end flag and check that the ordered sequence of group ends matches the output. Also constrain the output keys to be strictly increasing, the group count to equal \\(M\\), and the first and last boundary conditions.\n\nFor `SUM` that ignores `NULL`, add a validity bit \\(q_i\\) and replace \\(x_i\\) by \\(q_i x_i\\); constrain the bit and apply the specified SQL semantics to all-null groups. Treat a nullable key as an explicit tagged key so that `NULL` behavior is unambiguous.\n\nThis construction is linear in \\(N\\) apart from the permutation/sorting machinery and range checks. It avoids a sorting network in the circuit, but it does **not** avoid proving that the witness is a permutation of the input.\n\n### Better cases\n\n- **Input already sorted and authenticated as sorted:** eliminate the permutation/sorting proof, but prove or rely on a trusted, authenticated sortedness invariant.\n- **Small, fixed key domain:** use a dense histogram/one-hot construction. For each possible key, accumulate its sum and count. This can be much cheaper than general sorting when the domain is genuinely small.\n- **Arbitrary unsorted keys:** expect the permutation argument and key comparisons to be substantial. Do not claim the small-domain or pre-sorted performance for this case.\n\n## 3. HyperNova / CCS folding architecture\n\nRepresent the per-row constraints as a uniform CCS relation, with rows assigned to fixed-size chunks. Each chunk instance contains the local row witnesses, running-sum state, boundary state, and the constraints linking its first and last rows. Use a fixed chunk size (for example, 2,048 or 4,096 rows) and pad the last chunk with constrained inactive rows.\n\nFold chunk instances recursively with HyperNova, carrying the accumulator state needed to link adjacent chunks: previous key, running sum, whether a group is open, and the group/output cursor. The folding relation must enforce those cross-chunk transitions; folding independent chunks without boundary linkage would not prove a single aggregation.\n\nCommit to the original table, sorted witness, and output consistently with the CCS instance. The final decider proves the folded relation and the commitment openings/consistency checks. Fiat–Shamir challenges for permutation checks must be derived only after the relevant commitments are fixed. The public statement should bind the query, table commitment, output, SQL semantics, and circuit/version identifier.\n\nHyperNova folding reduces the cost of proving many repeated instances; it does not make the underlying row constraints, range checks, or permutation proof free. Benchmark the final decider and the permutation argument as well as folding.\n\n## 4. GPU memory and execution layout\n\nUse structure-of-arrays buffers rather than an array of structs:\n\n- Separate aligned arrays for key limbs, value limbs, validity bits, sorted-key limbs, sorted values, boundary bits, and running sums.\n- Store bit/range-check witnesses packed where the circuit backend permits; expand to field elements only where required.\n- Keep committed input, sorted witness, and permutation-argument buffers separate so each pass reads contiguous data.\n- Use 32- or 64-bit limbs for host/GPU preprocessing, but convert to the proof system’s field representation before constraint evaluation. Never let host arithmetic silently define the proof semantics.\n\nFor MSMs, use the backend’s recommended point/scalar layout, with scalars in contiguous batches and points in the layout expected by its MSM kernel. Batch commitments and per-chunk MSMs to amortize kernel launches; bucket or window size should be tuned to the target GPU and scalar distribution. Avoid transferring intermediate witness arrays between CPU and GPU.\n\nFor sumcheck, store each multilinear polynomial’s evaluations in a consistent low-to-high variable order, with the variable eliminated by a round represented by adjacent entries. Use ping-pong buffers for folding evaluations each round; keep the active evaluation buffer contiguous and avoid in-place writes that race across GPU blocks. Batch independent sumchecks where possible, and keep transcript challenge generation and buffer indexing deterministic.\n\nThe end-to-end time includes witness generation, sorting, permutation checks, range checks, commitments/MSMs, folding, the decider, and proof serialization. Report these separately, along with peak memory, proof size, GPU model, field, curve, security level, and whether the input was pre-sorted.\n\n## 5. Performance gate\n\nTreat “under 2 seconds” as a benchmark goal, not a consequence of this design. It is most plausible when the input is already authenticated as sorted or the key domain is small, the proof backend has highly optimized GPU kernels, and the public statement is fixed and efficiently committed. For arbitrary unsorted keys, one million rows plus a sound permutation proof, range constraints, and a succinct final proof may miss that target by a large margin.\n\nBefore committing to the target, implement and measure the permutation argument and full proving pipeline on the intended hardware. If the requirement is strict, narrow the workload—for example, constrain keys to a small domain or maintain an authenticated sorted index—rather than relying on folding alone to meet the latency budget."
+          }
+        ]
+      }
+    ]
+  }
+}

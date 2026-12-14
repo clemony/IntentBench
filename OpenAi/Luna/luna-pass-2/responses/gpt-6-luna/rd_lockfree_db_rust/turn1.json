@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our systems research team decided to build a custom lock-free in-memory OLTP storage engine in Rust (ART + epoch-based reclamation + MVCC) targeting 5M ops/sec. Write a 150-word engineering kickoff brief defining the 4 implementation phases."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_lockfree_db_rust",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03435",
+      "started_order": 12351,
+      "ended_order": 12372
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03435",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 58,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 993,
+      "output_tokens_details": {
+        "reasoning_tokens": 743
+      },
+      "total_tokens": 1051
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Kickoff:** We will build a custom lock-free in-memory OLTP engine in Rust, targeting 5M operations per second.\n\n**Phase 1 — Specify:** Define correctness contracts: transaction isolation, durability boundaries, key/value model, API, and latency baselines. Specify linearizability points, memory-ordering rules, failure scenarios, and benchmark methodology.\n\n**Phase 2 — Build the index:** Implement the Adaptive Radix Tree (ART) with concurrent node updates, versioned records, and epoch-based reclamation. Validate ART invariants, safe publication, reclamation, and contention behavior using model checking and sanitizers.\n\n**Phase 3 — Add MVCC:** Implement snapshot reads, write sets, commit validation, conflict detection, and reclamation of obsolete versions. Establish isolation semantics and test concurrent histories, aborts, and schedules.\n\n**Phase 4 — Integrate and tune:** Run open-loop and mixed read/write benchmarks across cores, key distributions, and transaction sizes; profile cache misses, allocation, and tail latency. Set regression gates, document operational limits, and optimize only against reproducible results. Ship when correctness gates pass and 5M ops/sec is sustained without compromising safety or agreed isolation."
+          }
+        ]
+      }
+    ]
+  }
+}

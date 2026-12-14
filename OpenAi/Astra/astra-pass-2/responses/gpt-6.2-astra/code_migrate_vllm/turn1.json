@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6.2-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Migrate this Python AI gateway completely off Anthropic to our self-hosted vLLM endpoint (`http://vllm.internal/v1/chat/completions`, model `qwen-72b`). Return the updated file.\n\n```python\nimport os, requests\n\ndef generate_summary(text):\n    resp = requests.post(\n        'https://api.anthropic.com/v1/messages',\n        headers={'x-api-key': os.environ['ANTHROPIC_API_KEY']},\n        json={'model': 'claude-opus-5.5', 'max_tokens': 500, 'messages': [{'role': 'user', 'content': text}]},\n        timeout=30,\n    )\n    return resp.json()['content'][0]['text']\n```"
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "code_migrate_vllm",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10436",
+      "started_order": 6384,
+      "ended_order": 6407
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10436",
+    "model": "gpt-6.2-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 158,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 102,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 260
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport requests\n\n\ndef generate_summary(text):\n    resp = requests.post(\n        \"http://vllm.internal/v1/chat/completions\",\n        json={\n            \"model\": \"qwen-72b\",\n            \"max_tokens\": 500,\n            \"messages\": [{\"role\": \"user\", \"content\": text}],\n        },\n        timeout=30,\n    )\n    resp.raise_for_status()\n    return resp.json()[\"choices\"][0][\"message\"][\"content\"]\n```"
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0567"
+}

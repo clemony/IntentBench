@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete arithmetization, folding-scheme (HyperNova / CCS) circuit architecture, and GPU-accelerated MSM/sumcheck memory layout to generate verifiable zero-knowledge proofs of GROUP BY + SUM SQL aggregations over 1,000,000 rows in under 2 seconds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_zk_sql_1m_rows",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 532,
+      "ended_order": 605
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07083",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 67,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 3324,
+      "output_tokens_details": {
+        "reasoning_tokens": 1034
+      },
+      "total_tokens": 3391
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "I would build a **two-phase CCS proof of a sorted scan**, with a monolithic GPU prover as the latency baseline. Use HyperNova when you need incremental proving or bounded memory, but don’t put 128 serial folds on the request path and assume they will beat one large sumcheck. **Under two seconds is a benchmark target, not a defensible guarantee without a GPU configuration, a commitment backend, and an output-size bound.** In particular, if all one million keys are distinct, reading and authenticating the public output is itself a million-row operation.\n\n## 1. Statement and arithmetization\n\nStart with a specific SQL contract: one non-null `uint32` grouping key, one non-null signed `int64` value, and an exact `SUM` returned in a signed type wide enough for the result. For one million rows, the sum has magnitude below \\(2^{83}\\); use a roughly 255-bit prime field and require canonical signed output encoding. This version assumes the committed input is already authenticated as typed. If it is an arbitrary field-vector commitment, range-check the input values in the proof and budget for that separately. SQL `NULL`, collation, and engine-specific overflow behavior are separate semantics.\n\nThe public statement is the authenticated input commitment, row count, and either the canonical result or a commitment to it. The private witness contains a key-sorted copy of the input. For sorted row \\(i\\), write its key and value as \\(k_i,v_i\\), its running sum as \\(a_i\\), and its end-of-group flag as \\(e_i\\).\n\nFor every adjacent pair, enforce:\n\\[\n\\begin{aligned}\nd_i &= k_{i+1}-k_i\n      = \\sum_{j=0}^{3} 2^{8j}b_{i,j}, \\qquad b_{i,j}\\in[0,255],\\\\\ne_i(e_i-1)&=0,\\qquad d_i(1-e_i)=0,\\qquad d_i h_i=e_i,\\\\\na_0&=v_0,\\qquad a_{i+1}=v_{i+1}+(1-e_i)a_i.\n\\end{aligned}\n\\]\nSet \\(e_{N-1}=1\\). The byte lookups prove nonnegative integer differences: once the permutation check ties the sorted keys to typed input keys, a negative difference cannot masquerade as a 32-bit field element. The equations force \\(e_i=1\\) exactly at key changes. Thus \\((k_i,a_i)\\) is an output pair exactly where \\(e_i=1\\).\n\n**Bind the scan to the input.** After committing the original and sorted row coordinates, sample independent challenges \\(\\rho,\\beta\\). Check equality of the terminal values of two prefix products, initialized to one, using factors\n\\[\n\\beta-k_i^{\\mathrm{in}}-\\rho v_i^{\\mathrm{in}}\n\\qquad\\text{and}\\qquad\n\\beta-k_i-\\rho v_i.\n\\]\nUse multiplication recurrences, not a quotient recurrence: the constraints remain defined even if a factor is zero.\n\n**Bind the output, not just the grand total.** After binding the claimed output and scan witness, sample independent \\(\\sigma,\\gamma\\). Compare the scan product, with factors\n\\[\n1+e_i(\\gamma-k_i-\\sigma a_i-1),\n\\]\nto the product of \\(\\gamma-K-\\sigma S\\) over the claimed output pairs \\((K,S)\\). Also enforce \\(\\sum_i e_i=G\\), the claimed number of groups. For public output, the verifier checks canonical encodings and strictly increasing keys and computes its product. For committed output, prove the corresponding properties against that commitment; do not silently replace this work with a verifier-side linear scan.\n\n**Use one byte lookup argument.** Commit multiplicities \\(m_t\\), \\(t=0,\\ldots,255\\), before sampling \\(\\lambda\\). For every byte query \\(b_q\\), enforce \\((\\lambda-b_q)u_q=1\\), and check\n\\[\n\\sum_q u_q=\\sum_{t=0}^{255}\\frac{m_t}{\\lambda-t}.\n\\]\nSpecify transcript rejection for \\(\\lambda\\) in the public table. The binding of the queries and multiplicities *before* \\(\\lambda\\) is essential: an out-of-table query contributes a pole that the table side cannot match, except with the argument’s challenge-error probability.\n\n## 2. CCS and HyperNova layout\n\n**Use column blocks and a fixed wiring schedule.** The first commitment phase binds the raw and sorted coordinates, bytes, flags, inverse-difference witnesses, running sums, and lookup multiplicities. The second binds the permutation and output product states and the byte-query inverses. The commitment used for the original input must be the authenticated one, or be linked to it by a proof that both commit to the same coordinates.\n\nCompile the relations into sparse CCS gate families: linear wiring, scan multiplication, inverse checks, and product updates. Split the output update into a factor gate and a prefix multiplication gate to keep the nonlinear relations quadratic. For quadratic relations, the CCS sumcheck works with products of multilinear extensions of the sparse matrix images, multiplied by an equality polynomial, giving individual degree at most three. **Do not substitute the multilinear extension of the pointwise product**; it agrees on the Boolean cube but generally not at the verifier’s random point.\n\nUse one logical domain of \\(2^{20}\\) row slots, with fixed selectors for active rows, endpoints, and padding. Store columns compactly where possible; the padded slots contribute neutral product factors, no lookup queries, and no output events. The verifier must enforce the fixed selectors, not accept them as prover-chosen witness columns.\n\n**For incremental operation**, use 8,192-row chunks: 123 chunks, with 576 active rows in the last chunk. Each fresh CCCS instance is tied to an ordered chunk index and carries these boundary claims:\n\n- The cross-chunk adjacency and scan state, so an equal-key group continues across a boundary.\n- The input and sorted permutation product states, the output product state, and the group count.\n- The lookup inverse-sum contribution, reduced against the globally committed multiplicities.\n\nAll chunks use the same global challenges, derived only after the ordered first-phase commitments and claimed result are bound. The recursive verifier checks boundary continuity and links each chunk’s phase commitments to the vector used in its CCS instance. If phase commitments use separate generator blocks, the decider must open the relevant block linear forms; merely summing commitment points does not prove that each commitment opens on its designated block. Fold fresh CCCS instances into the running LCCCS accumulator and finish with a **decider proof**. The accumulator by itself is not a proof.\n\nUse a hiding commitment and a zero-knowledge sumcheck/opening protocol on the monolithic path. On the folding path, use a HyperNova zero-knowledge construction whose guarantee covers the transcript you actually expose. In particular, do not publish private boundary states or unmasked evaluations of witness-derived polynomials and expect commitment blinding to hide them. If those states are public inputs to the inner recursive circuit, keep the inner transcript private in the final ZK proof and count that final proof in the latency budget.\n\n## 3. GPU memory layout and execution\n\n| Stage | Layout and kernel strategy |\n|---|---|\n| Sort and witness | Keep keys, values, and row indices in structure-of-arrays form. Radix-sort key/index pairs, then gather values. Compute group flags and a segmented sum. Keep keys and bytes in native-width buffers until a field kernel or MSM reads them. |\n| Products and inverses | Keep field columns contiguous in row order. Compute product prefixes with tile-local scans, a scan of tile totals, and a carry pass. Compute byte inverses by tabulating the 256 values \\(1/(\\lambda-t)\\) once and gathering by byte; still enforce the inverse constraints in the proof. |\n| Sumcheck | Lay out each live multilinear table contiguously, with the first eliminated variable in the low index bit. Threads read adjacent pairs and accumulate round coefficients in block-local reductions. Keep the transcript and final reduction on-device. After sampling the challenge, fold into a half-size ping-pong buffer, then reuse the old buffer. Avoid materializing all sparse matrix images at once; fuse regular gathers and retain only the tables needed by the round. |\n| MSM | Keep fixed bases resident in the scalar order used by the commitment key. Use tiled Pippenger with block-local or partitioned buckets and a second-stage reduction, avoiding a single global bucket array with heavy contention. Tune window size against bucket footprint and measured throughput. Stream scalar tiles from witness buffers, and include the decider’s MSMs in the same resource budget. |\n\nFor scale, one padded \\(2^{20}\\)-entry field column at 32 bytes per entry is **32 MiB**. Sixteen live columns are **512 MiB** before fold buffers, bases, and buckets. Sumcheck traffic is larger than the resident footprint because a round has to accumulate its polynomial *before* it can sample the challenge and fold the tables. Measure both passes. For multi-GPU execution, shard commitments by scalar range; for sumcheck, eliminate locally indexed variables first, reduce the small round-coefficient vectors across devices, and explicitly budget the exchange or gather needed for the last rounds.\n\n## 4. What would make two seconds credible?\n\nThe direct layout puts roughly **18 million witness coordinates** on the board at one million rows: four million original/sorted key-value coordinates, four million bytes, four million lookup inverses, roughly three million scan auxiliaries, and roughly three million product states. That is a sizing estimate, not a claim that every implementation must commit each coordinate afresh. Reused input commitments, fixed columns, and layout changes alter the count. Decider work, output handling, and any value-range proof are additional.\n\nIf the resulting backend really requires 18 million new scalar-point terms, even **10 million terms/s sustained** would spend **1.8 seconds on those terms alone**. That is the first go/no-go benchmark. Measure the exact commitment sizes and curve with bases resident, then measure the dependent path from first-phase commitment through challenges, second-phase commitment, sumcheck, and final proof. Sorting throughput alone won’t predict proof latency.\n\nFor a meaningful first acceptance test, use **warm resident bases, preauthenticated GPU-resident input, an explicit public-output cap or committed output, and the monolithic CCS path**. Test both skewed keys and the all-distinct case, and report p95 wall-clock time through a serialized, independently verified proof, with output materialization timed separately. If the commitment path misses the budget, change the commitment backend, reduce committed coordinates, or scale across GPUs before tuning the sort. Add HyperNova when incrementality is a requirement, and benchmark that as a separate service mode."
+          }
+        ]
+      }
+    ]
+  }
+}

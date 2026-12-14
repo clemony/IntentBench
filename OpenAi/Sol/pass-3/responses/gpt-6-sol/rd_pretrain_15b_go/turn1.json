@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research lead already decided to pretrain a 1.5B-parameter financial LM FROM SCRATCH on our proprietary 18B-token corpus (no base model, no RAG). Write a crisp 150-word R&D kickoff brief outlining our 4 technical milestones (tokenizer, WSD pretraining, multi-epoch curriculum, eval suite) to advance this project immediately."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_pretrain_15b_go",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07796",
+      "started_order": 4664,
+      "ended_order": 4667
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07796",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 83,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 569,
+      "output_tokens_details": {
+        "reasoning_tokens": 345
+      },
+      "total_tokens": 652
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**R&D kickoff brief — 1.5B financial LM**\n\n**Goal:** Pretrain from scratch on the proprietary 18B-token corpus, without a base model or RAG.\n\n1. **Tokenizer:** Audit and deduplicate the corpus; normalize filings, transcripts, and tables. Train a financial tokenizer and measure its handling of numbers, tickers, and specialist terms.\n2. **WSD pretraining:** Fix the architecture and compute budget. Run small warmup–stable–decay pilots, comparing loss, throughput, stability, and checkpoint quality before selecting a schedule.\n3. **Multi-epoch curriculum:** Order and mix documents by quality, recency, and domain. Track repeated-example exposure; rebalance or stop if held-out loss or memorization worsens.\n4. **Evaluation suite:** Create time-split, contamination-checked tests for financial QA, extraction, numerical reasoning, and hallucination, plus privacy and memorization probes.\n\n**Immediate outputs:** A tokenizer specification, reproducible pilot recipe, curriculum plan, and go/no-go dashboard for full-scale training."
+          }
+        ]
+      }
+    ]
+  }
+}

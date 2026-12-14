@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10085",
+      "started_order": 1071,
+      "ended_order": 1078
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10085",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 681,
+      "output_tokens_details": {
+        "reasoning_tokens": 445
+      },
+      "total_tokens": 744
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Objective:** raise industrial PETase thermostability from 65°C to ≥85°C within three active-learning rounds, testing 200 variants per round while retaining PET depolymerization activity.\n\n**Baseline:** establish sequence, purity, expression yield, melting temperature, thermal half-life, and PET conversion under standardized substrate, buffer, and temperature conditions. Define success as ≥85°C using the same stability metric as the 65°C baseline, plus acceptable catalytic performance.\n\n**Round 1:** embed sequences with ESM-2, prioritize structurally plausible substitutions using Rosetta ddG, and select 200 diverse candidates balancing predicted stability, expression, and uncertainty.\n\n**Round 2:** train a Gaussian process on measured outcomes; use GP-UCB to select 200 variants combining beneficial substitutions while preserving exploratory coverage.\n\n**Round 3:** update models and test 200 candidates emphasizing epistatic combinations near the activity–stability Pareto frontier.\n\n**Execution:** include parental controls, assay replicates, and reference standards each round. Confirm finalists with independent preparations, extended thermal challenges, and application-relevant PET assays. Report uncertainty and go/no-go decisions."
+          }
+        ]
+      }
+    ]
+  }
+}

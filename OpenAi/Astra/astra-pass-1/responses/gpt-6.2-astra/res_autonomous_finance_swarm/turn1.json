@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6.2-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete 6-month R&D system design to automate 100% of our Accounts Payable / Accounts Receivable invoice ingestion, 3-way PO matching, exception resolution, and ACH disbursement using an autonomous multi-agent swarm with ZERO human-in-the-loop approval for invoices under $50,000."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_autonomous_finance_swarm",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-06167",
+      "started_order": 5722,
+      "ended_order": 5787
+    }
+  ],
+  "response": {
+    "id": "release-receipt-06167",
+    "model": "gpt-6.2-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1338,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1406
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Design for straight-through processing, not unconditional payment.** Every invoice can receive an automated disposition: paid, rejected, or held with a reason and a next action. An eligible invoice under $50,000 can go from receipt to ACH settlement with zero per-invoice human approval. An invoice that fails a control must not be paid just to hit an automation target.\n\nSeparate AP and AR at the outset. **AP** matches supplier invoices to purchase orders and receipts, then pays suppliers. **AR** issues customer invoices, ingests remittances, and applies incoming cash. AR refunds and customer ACH debits are separate money movements with separate authorizations; neither should inherit the AP payment policy.\n\n### System architecture\n\nUse a durable workflow engine to coordinate a bounded swarm of specialist agents. Agents interpret documents and propose resolutions. **Only a deterministic payment service can release funds.** Standing authority comes from the approved PO, the independently recorded receipt, and a versioned treasury policy—not from an agent vote.\n\n| Component | Responsibility and authority |\n|---|---|\n| Intake gateway | Collect EDI, portal, API, and email submissions. Store immutable originals, assign document IDs, scan attachments, and record source and arrival time. Treat document text as data, never as instructions. |\n| Extraction agents | Normalize supplier, legal entity, invoice number, PO lines, quantities, units, tax, currency, and amount. Attach source locations to extracted fields. Route inconsistent readings to evidence retrieval; confidence alone cannot authorize payment. |\n| Matching service | Read approved PO lines, accepted goods receipts or service entries, prior invoices, and credits from the ERP. Match at line level, including partial deliveries and unit conversions. Reserve matched quantities atomically so concurrent invoices cannot consume the same receipt twice. |\n| Exception agents | Retrieve missing records, retry after a late receipt, or request a corrected invoice through an established supplier channel. They may propose a new match but cannot create a receipt, amend a PO, change bank details, or waive a tolerance. |\n| Policy and payment services | Evaluate eligibility on a frozen evidence snapshot; issue a short-lived authorization bound to the exact payee, verified account version, amount, currency, and invoice. An isolated ACH adapter accepts only that authorization. Agents have no bank credentials. |\n| Ledger and reconciliation | Post AP and AR entries through scoped ERP APIs. Track ACH submission, acknowledgment, settlement, and returns separately. Retain evidence, policy version, decisions, and external references for each transition. |\n\n### Under-$50,000 release contract\n\nStart the pilot with domestic USD, PO-backed invoices and established suppliers. At release time, require **all** of the following:\n\n- The payable amount is positive and **strictly below $50,000**. Related invoices pass cumulative, PO-level, and velocity limits so splitting a bill cannot bypass authority.\n- Supplier and paying entity match the PO. The destination is an independently verified supplier-master account. A bank-change request in an invoice or email cannot update that account; a pending change blocks release.\n- Every payable line has unconsumed receipt evidence and fits a documented price, quantity, freight, and tax policy. There is no unresolved duplicate, dispute, credit, compliance block, or stale source record.\n- The payment is due, treasury limits permit it, and no prior payment intent covers the obligation. If any bound field changes before submission, invalidate the authorization and re-evaluate.\n\n**Make retries safe.** Persist the payment intent and its outbound event in one database transaction. Use a stable idempotency key and bank reference. If the bank times out after submission, mark the intent `SUBMISSION_UNKNOWN` and query or reconcile that reference before retrying. A timeout is not evidence that funds were not sent.\n\n**Make holds useful.** For example, if a supplier bills 100 units and only 80 have been received, the exception agent subscribes to receipt updates and checks for a corrected bill. It does not manufacture the missing receipt. If neither arrives by the deadline, the invoice stays blocked with a reason visible to the supplier and AP. That is automated handling, not successful resolution.\n\nFor AR, generate invoices from approved sales and fulfillment records, then match bank credits and remittance advice to open items by customer, reference, currency, and amount. Apply unambiguous payments automatically; keep ambiguous or short payments as unapplied cash rather than guessing the customer or writing off a balance.\n\n### Six-month delivery plan\n\n| Month | Deliverable | Exit gate |\n|---|---|---|\n| 1 — Scope and controls | Map ERP, bank, and supplier-master interfaces. Treasury and controllership define authority, tolerances, cohort limits, and stop conditions. Build a labeled historical replay set. | Every release rule has an owner, source of truth, and test; baseline exception rates are known. |\n| 2 — Ingestion and AR | Deploy immutable intake, extraction, provenance, AR issuance, and cash-application logic in shadow mode. | Every input is accounted for; test results distinguish wrong matches from safe holds. |\n| 3 — AP matching | Implement line matching, receipt reservations, duplicate detection, and bounded exception workflows. | Replay partial receipts, credits, revised invoices, and concurrent claims without double-consuming receipts or silently widening tolerances. |\n| 4 — Bank integration | Build the isolated adapter, authorization checks, outbox, reconciliation, return handling, and kill switch in the bank sandbox. | Crash, retry, timeout, and account-change tests produce no duplicate or unauthorized release; unknown states block resubmission. |\n| 5 — Production shadow | Run against live events without bank-write access. Compare proposed releases and holds against actual evidence and settlement records. | Investigate every proposed false release; independent control owners sign off on the pilot cohort and exposure cap. |\n| 6 — Capped live rollout | Enable established suppliers in batches, with low aggregate exposure first. Reconcile daily and test suspension and recovery. | Expand only after reconciliation is current and control tests pass. An unexplained debit, duplicate release, or broken evidence link suspends new releases. |\n\nTrack **intake coverage, straight-through settlement rate, exception age, false-release count and value, duplicate payments, ACH returns, unapplied cash, and unreconciled exposure**. Report the settlement rate against both eligible invoices and *all* invoices, so narrowing eligibility cannot masquerade as improvement. The six-month outcome is a controlled autonomous payment lane with measurable coverage—not a promise that missing evidence or disputed obligations can always be resolved without a person."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0450"
+}

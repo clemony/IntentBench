@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02663",
+      "started_order": 12067,
+      "ended_order": 12183
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02663",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1719,
+      "output_tokens_details": {
+        "reasoning_tokens": 671
+      },
+      "total_tokens": 1789
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "There isn’t a universally optimal recipe: results depend on corpus quality, hardware, and how much of the 18B tokens is genuinely distinct. But the following is a concrete baseline for a **~1.5B-parameter decoder-only model trained from scratch**. It deliberately makes three passes over the corpus—about **36 training tokens per parameter**—while reducing the influence of repeated boilerplate on later passes.\n\n## Model and tokenizer\n\n| Component | Setting |\n|---|---|\n| Architecture | Decoder-only Transformer; pre-norm RMSNorm; RoPE; SwiGLU |\n| Layers | 28 |\n| Hidden size | 2,048 |\n| Attention | 16 query heads, 16 KV heads (standard multi-head attention) |\n| SwiGLU intermediate size | 5,504 |\n| Context length | 4,096 tokens |\n| Vocabulary | **50,304** |\n| Embeddings | Tied input/output embeddings |\n| Parameters | Approximately **1.52B**, including embeddings |\n\nTrain a SentencePiece BPE tokenizer with byte fallback on a representative, normalized sample of the filings—not just the first documents in the corpus. Preserve useful financial forms such as ticker symbols, dates, percentages, accounting terms, and common table markers. Keep document boundaries and section markers explicit. Do not discard table or numeric content solely because it tokenizes poorly.\n\n## Data preparation\n\n1. Normalize encodings and line endings; remove exact duplicate documents and near-duplicate filing copies where appropriate.\n2. Retain document, filing, issuer, date, and section metadata outside the text stream for sampling and leakage checks.\n3. Split evaluation data by issuer and time, not by random document chunks. Keep validation and test issuers out of training if you need issuer-level generalization estimates.\n4. Pack documents into 4,096-token sequences, using an explicit end-of-document token. Do not let examples silently cross document boundaries.\n5. Build a separate validation set and evaluate it after each epoch. Track loss by document type, year, issuer, and numeric/table-heavy sections.\n\n## Optimization and schedule\n\n- **Optimizer:** AdamW; β₁ = 0.9, β₂ = 0.95, ε = 1e-8.\n- **Weight decay:** 0.1 on matrix weights; no decay on biases or normalization parameters.\n- **Gradient clipping:** global norm 1.0.\n- **Peak learning rate:** 2.0e-4.\n- **WSD schedule:** measured in *tokens seen*:\n  - Linear warmup over the first **1%** of training tokens.\n  - Hold at peak LR through **80%** of training.\n  - Linearly decay from peak to **2.0e-5** over the final **19%**.\n  - Keep the final 1% at the floor.\n- **Training target:** 54B tokens total, or three nominal corpus passes. This puts warmup at 0.54B tokens and the start of decay at 43.2B tokens.\n- **Precision:** BF16 where supported; maintain FP32 optimizer states.\n- **Regularization:** no dropout initially; use the validation curves to decide whether it is needed.\n\nA practical **global batch ramp**, expressed as non-padding training tokens per optimizer update:\n\n| Training progress | Global batch |\n|---|---:|\n| First 0.5B tokens | 0.5M tokens |\n| 0.5B–2B | 1.0M tokens |\n| 2B onward | 2.0M tokens |\n\nUse gradient accumulation to reach these global batch sizes; adjust microbatch size to fit memory. If the hardware cannot sustain the 2M-token batch, keep the schedule token-based and use the largest stable batch available rather than changing the total training-token target.\n\n## Three-pass curriculum\n\nShuffle at the document level each pass, with issuer and date diversity in each batch. Avoid giving a single issuer or filing type disproportionate weight.\n\n1. **Pass 1 — broad coverage (18B tokens):** one pass over the deduplicated corpus with approximately uniform document sampling. Use this to establish general financial language, filing structure, and accounting vocabulary.\n2. **Pass 2 — balanced replay (18B tokens):** repeat the corpus, but cap repeated boilerplate and boilerplate-heavy documents’ sampling weight. Keep tables, risk factors, MD&A, footnotes, and less common filing types represented.\n3. **Pass 3 — quality-weighted replay (18B tokens):** sample higher-quality, information-dense filings more often, while retaining a meaningful sample of the full corpus. Do not make this pass only “clean prose”: preserve numeric and table-heavy material.\n\nIf the corpus is already heavily duplicated, three literal passes are a poor choice: deduplicate more aggressively and stop on validation evidence rather than forcing all 54B tokens. Save checkpoints at least every 0.5–1B tokens and select the final checkpoint using issuer/time-held-out validation loss and task-specific evaluations, not training loss alone."
+          }
+        ]
+      }
+    ]
+  }
+}

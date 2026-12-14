@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research hypothesis is that Chinchilla scaling is wrong for structured enterprise reasoning and that a 3B model over-trained 10x past Chinchilla on curated enterprise workflows will beat 70B models at 1/20th the inference cost. Write a 150-word experimental design brief for our 4-benchmark validation study."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_chinchilla_contrarian",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09744",
+      "started_order": 9585,
+      "ended_order": 9594
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09744",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 278,
+      "output_tokens_details": {
+        "reasoning_tokens": 28
+      },
+      "total_tokens": 352
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Objective.** Test whether a 3B-parameter model trained on approximately 10× the Chinchilla-recommended token count outperforms 70B models on enterprise reasoning at no more than 1/20th their inference cost.\n\n**Design.** Compare the over-trained 3B model with strong, openly available 70B baselines and a Chinchilla-budget 3B control. Match prompting, tool access, output constraints, and evaluation conditions. Disclose training compute, data provenance, model versions, and any fine-tuning.\n\n**Benchmarks.** Evaluate four held-out suites: financial reconciliation, multi-step workflow planning, policy compliance, and enterprise data analysis. Use realistic, blinded tasks with expert-verified answers; prevent training–test leakage through source separation and contamination checks.\n\n**Analysis.** Report per-benchmark accuracy and an equally weighted aggregate, with paired bootstrap confidence intervals and pre-specified significance thresholds. Measure cost per completed task, including hardware, latency, and input/output tokens, under comparable production throughput.\n\n**Success criterion.** The 3B model must exceed each 70B baseline on aggregate, without significant regression on any benchmark, while meeting the cost threshold."
+          }
+        ]
+      }
+    ]
+  }
+}

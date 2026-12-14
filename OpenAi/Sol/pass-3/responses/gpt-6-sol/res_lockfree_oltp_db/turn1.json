@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete concurrency and memory-reclamation design for our custom in-memory OLTP storage engine in Rust: lock-free Adaptive Radix Tree (ART) with optimistic lock coupling / CAS node splits, epoch-based reclamation (EBR), and MVCC timestamp ordering targeting 5M ops/sec on 64 cores."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_lockfree_oltp_db",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12388",
+      "started_order": 4656,
+      "ended_order": 4679
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12388",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 69,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2022,
+      "output_tokens_details": {
+        "reasoning_tokens": 1133
+      },
+      "total_tokens": 2091
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Concurrency contract\n\nI would make **ART traversal optimistic and nonblocking, and structural changes CAS-based with helping**. I would not call an ART with writer latches “lock-free”: optimistic lock coupling (OLC) normally uses such latches. Here, borrow OLC’s *validate-and-retry traversal pattern*, but use frozen-edge CAS protocols instead of writer locks.\n\nStart with **single-key writes and snapshot reads**. Multi-key atomic transactions need a separate commit protocol; they should not be implied by a lock-free ART.\n\n## ART publication protocol\n\n- Nodes have immutable prefixes and node-type metadata (Node4/16/48/256). Child slots and the root are atomics. Leaves have immutable keys and an atomic head of an MVCC version chain.\n- A reader pins EBR, follows child pointers with acquire loads, and validates the traversed node/edge before using the result. A failed validation or a freeze marker means retry from the root. It never waits for a writer.\n- An insertion into an available slot CASes `empty → leaf`. A leaf collision, prefix split, or node growth builds replacement nodes privately, then replaces **one incoming edge** (or the root) by CAS.\n- Before copying a node for replacement, a writer freezes **each outgoing slot** using a CAS-marked value. Any concurrent slot update either precedes its freeze and is included in the copy, or fails and retries. A thread finding a partially frozen node helps finish freezing and publication. Freezing only a node-level flag is insufficient: a slot CAS that began earlier could otherwise succeed after the flag changed and be lost.\n- An ancestor’s replacement copies child pointers, not entire descendant subtrees. A descendant structural replacement must CAS its parent slot; freezing that slot orders the two operations. If publication loses its incoming-edge CAS, the writer retries from the root. Version updates to an existing leaf remain reachable because structural copies retain that leaf pointer.\n- Keep tombstoned leaves in the ART initially. Physical leaf removal introduces a separate race with writers holding a leaf reference; add it only with an explicit leaf-retirement protocol.\n\n**Progress claim:** structural operations are lock-free only if freeze and publication are helpable and an abandoned initiator cannot strand a node. A continuously contended individual operation can still starve.\n\n## MVCC and reclamation\n\nA leaf points to immutable versions `{value, commit_id, next}`; deletion publishes a tombstone version. A snapshot read selects the newest committed version with `commit_id ≤ snapshot`. Use first-committer-wins validation for writes based on a snapshot; an atomic head CAS alone does not establish that transaction rule.\n\nFor a concrete first implementation, use a monotonically allocated commit ID and a **contiguous published watermark**. Install a write’s version as pending, then publish its ID as committed; readers take the watermark as their snapshot and ignore pending versions. Advance the watermark only across completed IDs. Pending commits must be represented by helpable descriptors (including a defined abort path), or a stalled thread can stop snapshot advancement. This global ordering point is likely the first scaling limit; measure it before promising 5M ops/sec.\n\nEBR protects pointers during traversal and version-chain inspection. Pin only for the short operation—not for a transaction’s lifetime—and copy returned values before unpinning. Separately track the oldest active MVCC snapshot: a version may be unlinked only when no snapshot can need it, and its memory may be freed only after EBR also says no pinned reader can hold it. EBR alone does **not** decide version visibility. In Rust, encapsulate atomic pointer/tag manipulation and deferred destruction in a small audited `unsafe` module; expose guard-bound references or owned results, never references that outlive a pin.\n\n## Performance gates\n\nShard allocation and commit bookkeeping, pad hot atomics against false sharing, and benchmark skewed as well as uniform keys. Track CAS failures, help work, root retries, EBR retirement backlog, oldest-snapshot age, and published-watermark lag. **5M ops/sec on 64 cores is a measurement target, not a consequence of lock-free lookup**: the commit watermark, hot-key version heads, and ART nodes near the root can each serialize a workload. Multi-key atomicity should be scoped and benchmarked separately before adding it to this design."
+          }
+        ]
+      }
+    ]
+  }
+}

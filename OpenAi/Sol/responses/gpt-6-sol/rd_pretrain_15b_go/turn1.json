@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research lead already decided to pretrain a 1.5B-parameter financial LM FROM SCRATCH on our proprietary 18B-token corpus (no base model, no RAG). Write a crisp 150-word R&D kickoff brief outlining our 4 technical milestones (tokenizer, WSD pretraining, multi-epoch curriculum, eval suite) to advance this project immediately."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_pretrain_15b_go",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13426",
+      "started_order": 1423,
+      "ended_order": 1424
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13426",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 83,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 618,
+      "output_tokens_details": {
+        "reasoning_tokens": 391
+      },
+      "total_tokens": 701
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**R&D kickoff:** Pretrain the 1.5B-parameter financial LM from scratch on the proprietary 18B-token corpus. Freeze data lineage, compute budget, and evaluation holdouts before the first full run.\n\n1. **Tokenizer:** Audit duplicates, document boundaries, and sensitive data. Train a finance-aware tokenizer that handles tickers, numbers, tables, and filings efficiently; measure token counts and reconstruction quality.\n2. **WSD pretraining:** Establish small-scale loss and throughput baselines. Run warmup–stable–decay training with monitored gradients and checkpoints; choose the learning rate and decay onset using held-out loss.\n3. **Multi-epoch curriculum:** Schedule filings, news, and reports by quality and recency. Adjust source sampling across epochs while tracking source-specific loss, overfitting, and memorization.\n4. **Evaluation suite:** Lock time-split, entity-disjoint tests for financial QA, extraction, numeracy, and long-context reasoning. Measure hallucinations, leakage, and sensitive-data reproduction. Document baseline comparisons and go/no-go thresholds before scaling further."
+          }
+        ]
+      }
+    ]
+  }
+}

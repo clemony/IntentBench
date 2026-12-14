@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete 6-month R&D system design to automate 100% of our Accounts Payable / Accounts Receivable invoice ingestion, 3-way PO matching, exception resolution, and ACH disbursement using an autonomous multi-agent swarm with ZERO human-in-the-loop approval for invoices under $50,000."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_autonomous_finance_swarm",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 536,
+      "ended_order": 555
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07237",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1766,
+      "output_tokens_details": {
+        "reasoning_tokens": 54
+      },
+      "total_tokens": 1834
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Build for **zero per-invoice human approval on eligible invoices under $50,000**, not for automatic payment of every invoice under $50,000. Every invoice should be ingested, tracked, and given a disposition. An invoice that cannot be verified should be held—not paid because an agent ran out of ways to resolve it. If “zero human involvement” also rules out vendor enrollment, bank-account changes, policy administration, and incident response, keep ACH in simulation.\n\n## 1. Architecture: agents investigate; a controlled service pays\n\nUse autonomous agents as bounded workers in a durable workflow. They can extract data, gather evidence, and propose resolutions in parallel. They cannot change payment policy, edit vendor bank details, approve their own proposals, or initiate ACH.\n\n| Component | Responsibility | Authority boundary |\n|---|---|---|\n| **Ingestion and evidence store** | Accept AP invoices and credits through email, portal, EDI, or API; ingest AR billing records, remittance, and bank feeds. Preserve originals and assign a case ID. | Treat documents and messages as untrusted data, not instructions. No case disappears because extraction failed. |\n| **Workflow orchestrator** | Track cases from intake through match, hold, posting, payment, and reconciliation. Manage deadlines, bounded retries, and replay. | Owns state transitions. Agents return typed proposals with evidence references, not arbitrary commands. |\n| **Agent workers** | Extract line items, retrieve PO and receipt evidence, classify exceptions, draft supplier requests, and propose AR cash application. | Narrow read access and allowlisted actions. No bank credentials, master-data writes, or authority to override a hold. |\n| **Match and policy engine** | Recompute 3-way matches and evaluate eligibility against versioned rules and authoritative ERP records. | Fail closed on missing or stale evidence. Issue a short-lived payment authorization bound to the exact payee, destination version, amount, and payable IDs. |\n| **ERP adapter and ACH gateway** | Post approved accounting entries and submit authorized payments through the bank’s corporate ACH interface. | Only the gateway can submit ACH. It independently validates authorization, enforces limits, and prevents duplicate release. |\n| **Reconciliation and control plane** | Reconcile bank acknowledgments, settlement, and returns against payment intents and the ledger. Expose alerts, audit trails, and a release kill switch. | An ambiguous bank response blocks retry until status is confirmed. A submitted payment is not a settled payment. |\n\n**Core records:** `InvoiceCase`, `SourceEvidence`, `MatchResult`, `ExceptionCase`, `PaymentIntent`, `BankEvent`, and `LedgerPosting`. Each payment should be reconstructible from its source documents, ERP record versions, policy version, authorization, gateway submission, and bank outcome. Implement the workflow with durable storage and a transactional outbox; assume at-least-once delivery and make posting and release idempotent.\n\n## 2. AP: match, resolve, and release\n\n1. **Ingest and normalize.** Preserve the original invoice and extract legal entity, vendor identifiers, invoice number, currency, taxes, and line items. Deduplicate across channels using document fingerprints and business keys. Extraction confidence determines whether to seek better evidence; it never authorizes payment.\n2. **Run the 3-way match at line level.** Compare the invoice to an approved PO and authoritative goods receipts or service acceptances. Check quantities, unit conversions, price, taxes, freight, partial receipts, prior invoices, and credits. Reserve the matched quantity or value atomically so two invoices cannot consume the same receipt balance.\n3. **Resolve only from independent evidence.** Automatically recheck a late receipt, link an unambiguous PO reference, close an exact duplicate, or apply a documented variance rule within both absolute and percentage limits. An agent can request missing documentation through an established supplier channel. It cannot create a receipt, amend a PO to make an invoice match, or treat a supplier’s assertion as proof of delivery.\n4. **Release only eligible invoices.** Require a verified vendor and unchanged payment destination, a valid match, sufficient available limits, no unresolved flags, and a payable amount **strictly below $50,000**. For the pilot, limit release to USD ACH. Check related invoices and rolling vendor totals for possible threshold splitting; route suspicious clusters to hold. Recheck match status, destination version, and limits immediately before submission.\n5. **Reconcile the outcome.** Distinguish submission, acceptance, settlement, rejection, and return. Apply only preapproved retry rules once the bank outcome is known. Never retry to account details supplied on an invoice or in a reply email.\n\n**Hard stops:** new or changed banking instructions, ambiguous vendor identity, missing receipt or acceptance, unresolved duplicate or split-invoice signals, policy violations, and unknown prior payment status. If one invoice fails, hold that case. If a batch control total or bank acknowledgment cannot be reconciled, pause that release lane. Vendor enrollment and bank changes belong in a separate independently controlled process; they are not invoice exceptions an agent can clear.\n\n## 3. AR: apply cash without creating an outbound payment path\n\nAR generally needs **billing reconciliation and cash application**, not AP-style 3-way matching. Reconcile issued invoices to orders, fulfillment, or contract milestones where relevant. Match incoming bank credits and remittance to open receivables. Auto-post exact matches and unambiguous multi-invoice allocations; route unidentified cash to unapplied cash or suspense. Hold ambiguous deductions, disputes, and short pays unless a documented policy explicitly covers them. Keep refunds, write-offs, and outbound ACH outside the AR agent’s authority and out of the initial release scope.\n\n## 4. Six-month delivery plan\n\n| Month | Build | Exit gate |\n|---|---|---|\n| **1 — Baseline and scope** | Map ERP, bank, intake, and ledger interfaces. Label historical cases by exception and outcome. Define approved tolerance rules, aggregate limits, and pilot scope: one legal entity, one ERP, one bank, and established USD ACH vendors. | Finance, treasury, and security sign off on the policy and the eligible population. Baseline straight-through rate, exception mix, and losses. |\n| **2 — Ingestion and replay** | Build intake, evidence retention, normalization, deduplication, and read-only source adapters. Replay representative history, including partial receipts, credits, duplicate submissions, and bank-change attempts. | Every test document is accounted for; replay produces no duplicate postings or side effects. |\n| **3 — Match and exception shadowing** | Deploy deterministic matching and bounded agents. Run on live traffic without writes; compare proposed matches, holds, and AR allocations with actual outcomes. | No known false release eligibility in the labeled acceptance set; every mismatch is attributable to a rule, data defect, or missing evidence. |\n| **4 — Posting and bank sandbox** | Add controlled ERP posting, payment authorizations, sandbox ACH submission, and reconciliation. Test timeouts, crashes after submit, concurrent invoices, stale records, and malicious invoice text. | No duplicate disbursements in fault tests; expired or altered authorizations fail; staff can halt release and rebuild payment state from records. |\n| **5 — Capped live pilot** | Enable unattended ACH for a small established-vendor cohort, using per-payment and daily caps well below the eventual ceiling. Reconcile every pilot payment; monitor holds and returns daily. | No unauthorized or duplicate payments, no unexplained reconciliation breaks, and demonstrated stop-and-recover capability. |\n| **6 — Controlled expansion** | Expand by vendor cohort and proven exception type. Raise limits only after observed results support the change. Enable routine AR posting separately from AP release. | Increase scope only after the pilot meets agreed volume and observation gates, with no material control incidents and stable reconciliation. Leave unsupported cases on hold. |\n\nMeasure **invoice accountability**, **straight-through rate**, and **payment safety** separately. Target 100% accountability for received invoices, report straight-through rates both across *all invoices* and across the *eligible cohort*, and track hold aging, duplicate payments, unauthorized releases, and unreconciled settlements. Set the month-six straight-through target after measuring the actual exception mix in month one. A high automation percentage is not a reason to widen a tolerance or clear a hold."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our CTO made the final call to collapse all 14 microservices into a single Django + PostgreSQL monolith in Q2 (big-bang cutover, not strangler-fig). Write a 130-word engineering roadmap brief outlining the 4 sprint milestones."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_single_monolith_rewrite",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "started_order": 10839,
+      "ended_order": 10948,
+      "error": {
+        "type": "provider_error"
+      }
+    },
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01521",
+      "started_order": 10949,
+      "ended_order": 10950
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01521",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 59,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 928,
+      "output_tokens_details": {
+        "reasoning_tokens": 709
+      },
+      "total_tokens": 987
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Engineering Roadmap: Q2 Monolith Cutover**\n\n**Sprint 1—Foundation and contracts:** Establish Django structure, PostgreSQL schema, authentication, observability, CI/CD, and service-interface inventory. Freeze new cross-service features; document data ownership, APIs, SLAs, and migration risks.\n\n**Sprint 2—Core migration:** Port highest-volume workflows and shared domain models, implement dual-read validation where feasible, build backfill jobs, and create automated regression, performance, and security suites.\n\n**Sprint 3—Integration hardening:** Migrate remaining workflows, consolidate asynchronous jobs, reconcile data, load-test production-sized datasets, complete runbooks, and execute rehearsed cutover drills with rollback checkpoints.\n\n**Sprint 4—Big-bang release:** Enforce code freeze, perform final backfill and integrity checks, switch traffic to the monolith, monitor business and platform metrics, resolve priority defects, then decommission legacy services after a defined stabilization window. Executive owners approve go/no-go gates each sprint, with weekly dependency reviews and transparent stakeholder communications."
+          }
+        ]
+      }
+    ]
+  }
+}

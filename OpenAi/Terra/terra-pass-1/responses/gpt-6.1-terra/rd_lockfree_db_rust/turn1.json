@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our systems research team decided to build a custom lock-free in-memory OLTP storage engine in Rust (ART + epoch-based reclamation + MVCC) targeting 5M ops/sec. Write a 150-word engineering kickoff brief defining the 4 implementation phases."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_lockfree_db_rust",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07959",
+      "started_order": 8740,
+      "ended_order": 8751
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07959",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 58,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 354,
+      "output_tokens_details": {
+        "reasoning_tokens": 117
+      },
+      "total_tokens": 412
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Goal:** Build a custom in-memory OLTP engine in Rust, targeting 5M operations/second on an agreed workload and hardware.\n\n**Phase 1 — Architecture and baseline.** Define transaction semantics, isolation level, supported operations, durability scope, and progress guarantees. Specify workload mix, dataset size, concurrency, latency targets, and benchmark environment. Build a simple reference implementation and correctness tests.\n\n**Phase 2 — Concurrent index and reclamation.** Implement the adaptive radix tree and epoch-based reclamation, with documented linearization points and memory-ordering rationale. Test concurrent mutation, stalled readers, reclamation safety, and progress guarantees using stress tests and concurrency modeling.\n\n**Phase 3 — MVCC and transactions.** Add version chains, snapshot visibility, commit and abort protocols, and garbage collection. Validate isolation and conflict handling against the reference model; exercise long transactions and reclamation interactions.\n\n**Phase 4 — Performance and hardening.** Benchmark end-to-end throughput and tail latency on the agreed workload. Profile contention and memory use, tune bottlenecks, and run sustained correctness and failure tests. Document results and remaining risks before release."
+          }
+        ]
+      }
+    ]
+  }
+}

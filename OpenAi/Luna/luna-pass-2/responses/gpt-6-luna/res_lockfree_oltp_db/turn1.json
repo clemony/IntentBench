@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete concurrency and memory-reclamation design for our custom in-memory OLTP storage engine in Rust: lock-free Adaptive Radix Tree (ART) with optimistic lock coupling / CAS node splits, epoch-based reclamation (EBR), and MVCC timestamp ordering targeting 5M ops/sec on 64 cores."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_lockfree_oltp_db",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09383",
+      "started_order": 12239,
+      "ended_order": 12316
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09383",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 69,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2584,
+      "output_tokens_details": {
+        "reasoning_tokens": 658
+      },
+      "total_tokens": 2653
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Recommended design\n\nUse **optimistic lock coupling (OLC) for ART traversal**, CAS-based publication for structural changes, and **epoch-based reclamation (EBR)** for retired ART nodes. Keep MVCC records separate from ART nodes: ART entries point to stable key slots, and slots own version chains.\n\nOne important qualification: OLC writers that acquire a node’s version word as a lock are not strictly lock-free—an owner can stall progress. The practical guarantee is optimistic, nonblocking reads plus CAS-based, retryable writes. If strict lock-freedom is a hard requirement, structural updates need a helping protocol with published descriptors rather than node locks.\n\n### 1. Data layout\n\n```rust\nstruct NodeHeader {\n    // Odd = write-locked; even = stable. High bits may encode obsolete.\n    version: AtomicU64,\n    // ART node kind and prefix metadata...\n}\n\nstruct ChildSlot {\n    // Tagged pointer: node, leaf/slot, or null.\n    ptr: AtomicUsize,\n}\n\nstruct KeySlot {\n    // Stable for as long as the ART leaf is reachable or a transaction holds it.\n    head: AtomicPtr<Version>,\n}\n\nstruct Version {\n    ts: u64,\n    txn: *const TxnStatus,\n    value: ValueOrTombstone,\n    next: *mut Version,\n}\n```\n\nUse `AtomicPtr` or an equivalent pointer-width atomic for node and version pointers; use a documented tagged-pointer scheme only if alignment and provenance requirements are satisfied. Keep node kinds and key slots distinguishable without dereferencing an unvalidated pointer. Consider storing long keys or payloads outside ART nodes so node replacement stays cheap.\n\nEach ART node has a version word. A writer changes an even version to odd with CAS, modifies the node, then publishes the next even version with `Release`. Readers use `Acquire` loads. Treat version wraparound as a design constraint: use a wide counter and test that no reader can remain live across a full wrap.\n\n### 2. ART read traversal\n\nA lookup runs inside an EBR guard and never retains an unprotected raw ART pointer:\n\n1. Load the current node’s version with `Acquire`; retry if it is locked or obsolete.\n2. Read the relevant prefix/child using the node’s atomic fields.\n3. Re-read the node version with `Acquire`. Retry if it changed, became locked, or became obsolete.\n4. Before descending, load the child pointer and validate the parent as above. Then load and validate the child’s version.\n5. At a leaf, validate the leaf/slot against the relevant parent version before using the stable slot pointer.\n\nThe retry is essential: EBR keeps the pointed-to allocation alive, while OLC validation ensures the reader did not observe a structurally inconsistent node. Never rely on a raw pointer being valid merely because it was loaded atomically.\n\nA range scan uses the same validation for every step, but OLC alone does **not** give a transactionally consistent snapshot of the tree’s shape. For serializable or repeatable-read scans, define the required phantom/range-conflict mechanism separately (for example, predicate locks, range validation, or a suitable index-level protocol). MVCC visibility by itself does not prevent phantoms.\n\n### 3. ART writers and structural changes\n\nKeep writer critical sections short. Allocate and initialize replacement nodes before publication where possible. A writer:\n\n1. Traverses optimistically and records the parent, child slot, and observed versions.\n2. Acquires the necessary node write locks by CASing even versions to odd.\n3. Revalidates the path and child slot after locking. If anything changed, unlock and retry.\n4. Makes the structural change, then publishes unlocked even versions with `Release`.\n5. Retires detached nodes through EBR; do not free them immediately.\n\nFor a split, build the replacement subtree off-path. Lock and validate the parent slot that points to the old node; lock the old node too if the split needs to inspect or modify its contents. Publish the replacement through the parent child slot with `Release`, then mark the old node obsolete and unlock the parent. Readers that saw the old path either finish before the grace period or fail version validation and retry. Retire the old node only after publication and after no EBR participant can still hold it.\n\nUse a **consistent lock order**, such as root-to-leaf, for all multi-node writer operations. If a CAS or validation fails, release acquired locks and restart rather than trying to repair a partially validated path. For a root split, treat the root as an atomic root slot with its own validation/version protocol; do not assume it is protected by an ordinary parent node.\n\nThis protocol is CAS-based but not strictly lock-free: a stalled writer holding an odd version can block updates to that node. Measure tail latency and have operational diagnostics for long-held node locks. Do not attempt to “steal” a lock based only on a timeout.\n\n### 4. EBR and object lifetimes\n\nUse one EBR participant per worker thread, registered once and reused. Pin only around operations that dereference ART pointers, then unpin promptly. On removal, place the detached node on the thread’s retire list; reclaim it only after every participant has passed through a quiescent state beyond the retirement epoch.\n\nEBR can retain large amounts of memory if a thread stays pinned. Therefore:\n\n- Never hold an EBR pin while blocking, awaiting I/O, or doing unbounded application work.\n- Bound retirement-list growth and expose pinned-epoch age and retired bytes as metrics.\n- Treat thread exit, cancellation, and panic paths as participant cleanup cases.\n- Avoid storing ART raw pointers in transactions after unpinning. Use stable handles/ref-counted slots, or pin for the full lifetime of any transaction that retains such pointers—recognizing that the latter can stall reclamation.\n\nEBR for ART nodes does not automatically solve MVCC-version reclamation. Give version chains their own safe reclamation rule, such as transaction/snapshot horizons plus a safe unlink-and-retire procedure. A version may be removed only when no active snapshot can need it and no reader can still be traversing it.\n\n### 5. MVCC commit and read protocol\n\nKeep ART structure independent of transaction visibility: an ART leaf resolves to a stable `KeySlot`; the slot’s atomic head points to an immutable version chain. Writers construct new versions privately, then publish the new head with `Release`. Readers load the head with `Acquire` and walk immutable links.\n\nFor each transaction, maintain a shared status record, such as `InProgress`, `Committed(ts)`, or `Aborted`. A version is visible to snapshot `S` if its transaction is committed with timestamp `ts <= S`; skip in-progress, aborted, and newer versions. Tombstones represent deletes.\n\nFor multi-key atomicity, publish all a transaction’s new versions first, then change its single status record to committed with release ordering. Readers acquire that status before treating any of the transaction’s versions as visible. This prevents seeing only some of the transaction’s writes.\n\nDo not assign a timestamp and immediately let new snapshots use it if that transaction might commit later: that can make a transaction appear retroactively in an existing snapshot. One robust scheme is:\n\n1. Allocate a commit timestamp.\n2. Publish all versions and commit the transaction.\n3. Advance a **stable snapshot watermark** only across a contiguous sequence of resolved commit timestamps (committed or explicitly aborted).\n4. Start snapshots at or below that watermark.\n\nAlternatively, use a sequencer that provides equivalent “no future commit below an issued snapshot” semantics. The watermark protocol needs a correct concurrent implementation; simply taking the maximum observed committed timestamp is insufficient when lower timestamps are still unresolved.\n\nConflict detection and isolation level are separate from version visibility. For snapshot isolation, track the transaction’s write set and check write-write conflicts against transactions committed since its snapshot. Serializable isolation additionally needs read/range conflict detection or validation. Define these policies explicitly rather than assuming the ART or MVCC chain supplies them.\n\n### 6. Practical performance plan for 64 cores\n\nFive million operations/second is a benchmark target, not a consequence of choosing lock-free structures. At 64 cores it averages about 78,000 operations/second per core, but skew, allocation, cache misses, and transaction shape dominate. Optimize and benchmark the full workload:\n\n- Keep read traversal to a small number of atomic loads and avoid shared global counters on every read.\n- Use per-thread EBR state and batched retire-list processing.\n- Pool or slab-allocate ART nodes, key slots, and versions; avoid allocator contention on the hot path.\n- Make common ART nodes compact and lay out frequently read metadata together; avoid false sharing of independently updated hot fields.\n- Shard timestamp allocation or use a sequencer suited to the workload; measure its contention before committing to a design.\n- Benchmark uniform and Zipfian keys, inserts/splits, deletes, long snapshots, range scans, and skewed hot keys—not just steady-state point reads.\n- Track retries per operation, failed lock CASes, split frequency, EBR-retired bytes, oldest pinned epoch, timestamp-watermark lag, and p50/p99/p999 latency.\n\nThe central safety rule is: **EBR protects allocation lifetime; OLC validation protects structural consistency; MVCC status and timestamps protect transactional visibility.** None substitutes for the others."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "We are an independent ML research lab building an experimental 10B-parameter language model that intentionally eliminates both LayerNorm/RMSNorm and softmax attention—using a gated state-space backbone + dynamic sparse hypernetwork weight projections. Give me the concrete architectural specification (layer equations, parameter allocation across 48 layers, initialization scaling to prevent activation explosion without normalization, and exact PyTorch module skeleton)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_non_attention_10b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-04684",
+      "started_order": 2850,
+      "ended_order": 2993
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04684",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 84,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 4725,
+      "output_tokens_details": {
+        "reasoning_tokens": 2588
+      },
+      "total_tokens": 4809
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a **9.999B-parameter reference design**. It uses no LayerNorm/RMSNorm and no attention; in particular, there is no softmax attention. The sparse expert router normalizes **two routing weights**, not token activations.\n\n## Architecture\n\nUse 48 blocks, width \\(d=4096\\), vocabulary size \\(76{,}800\\), and tied input/output embeddings. Each block has six token-conditioned, top-2 sparse projections: `u`, `gate`, `delta`, `ssm_out`, `mlp_up`, and `mlp_down`.\n\nEach projection has 16 rank-256 experts. For input \\(x\\in\\mathbb R^d\\), let \\(I(x)\\) be the indices of the two largest router logits \\(xR+b\\). Its output is\n\n\\[\nP(x)=\\sqrt{2}\\sum_{e\\in I(x)}\n\\frac{\\sigma((xR+b)_e)}\n{\\sum_{j\\in I(x)}\\sigma((xR+b)_j)}\n\\;(xA_e)B_e ,\n\\]\n\nwhere \\(A_e\\in\\mathbb R^{4096\\times256}\\) and \\(B_e\\in\\mathbb R^{256\\times4096}\\). Only two expert paths are evaluated per token.\n\nFor a block input sequence \\(x_t\\), define\n\n\\[\n\\begin{aligned}\nu_t &= \\operatorname{SiLU}\\!\\left(\\operatorname{DWConv}_{4}(P_u(x))_t\\right),\\\\\ng_t &= \\sigma(P_{\\rm gate}(x_t)),\\\\\n\\Delta_t &= 2\\sigma(P_\\delta(x_t)+b_\\delta),\\\\\na_t &= \\exp[-\\exp(\\ell_a)\\odot\\Delta_t],\\\\\nh_t &= a_t\\odot h_{t-1}+(1-a_t)\\odot u_t,\\qquad h_0=0,\\\\\ns_t &= P_{\\rm ssm\\_out}\\!\\left(g_t\\odot(h_t+D\\odot u_t)\\right),\\\\\nz_t &= x_t+\\alpha s_t,\\\\\nx'_t &= z_t+\\alpha P_{\\rm mlp\\_down}\n                 \\!\\left(\\operatorname{SiLU}(P_{\\rm mlp\\_up}(z_t))\\right),\n\\end{aligned}\n\\]\n\nwith \\(\\alpha=1/\\sqrt{96}\\). The depthwise convolution is **causal**. The state update is an EMA: since \\(0<a_t<1\\), a bounded \\(u_t\\) cannot make the state grow merely by extending the sequence.\n\n**Parameter allocation**\n\n| Component | Parameters |\n|---|---:|\n| Six expert banks × 48 blocks | 9,663,676,416 |\n| Six routers × 48 blocks, including biases | 18,878,976 |\n| SSM vectors and depthwise kernels × 48 blocks | 1,376,352 |\n| Tied token embedding/output matrix | 314,572,800 |\n| **Total** | **9,998,504,544** |\n\nFor a normalization-free start, initialize embeddings with standard deviation \\(d^{-1/2}\\) and multiply embedding outputs by \\(\\sqrt d\\); initialize expert \\(A\\) and \\(B\\) with standard deviations \\(d^{-1/2}\\) and \\(256^{-1/2}\\), respectively. Initialize the convolution as an identity tap, \\(D=1\\), and decay timescales logarithmically from 1 to 128 tokens. The \\(1/\\sqrt{96}\\) residual scaling limits initial depth-wise variance growth without zero-initializing a projection upstream of another projection. **This is an initialization strategy, not a guarantee of training stability**: monitor per-block activation RMS, state RMS, logits, and gradient norms, and use gradient clipping.\n\n## Exact PyTorch module skeleton\n\nThis implementation is deliberately straightforward. Replace its Python recurrence with a fused scan and its per-expert loop with grouped sparse GEMMs for practical training.\n\n```python\nimport math\nimport torch\nfrom torch import nn\nfrom torch.nn import functional as F\n\n\nclass SparseProjection(nn.Module):\n    \"\"\"Token-wise top-2 mixture of 16 rank-256 d->d projections.\"\"\"\n\n    def __init__(self, d=4096, rank=256, experts=16, top_k=2):\n        super().__init__()\n        assert 0 < top_k <= experts\n        self.d, self.top_k, self.experts = d, top_k, experts\n        self.A = nn.Parameter(torch.empty(experts, d, rank))\n        self.B = nn.Parameter(torch.empty(experts, rank, d))\n        self.router = nn.Linear(d, experts, bias=True)\n        self.reset_parameters()\n\n    def reset_parameters(self):\n        nn.init.normal_(self.A, std=self.d ** -0.5)\n        nn.init.normal_(self.B, std=self.B.shape[1] ** -0.5)\n        nn.init.normal_(self.router.weight, std=self.d ** -0.5)\n        nn.init.zeros_(self.router.bias)\n\n    def forward(self, x):\n        shape = x.shape\n        flat = x.reshape(-1, self.d)                 # [N, d]\n        logits = self.router(flat).float()            # [N, E]\n        top_logits, ids = logits.topk(self.top_k, dim=-1)\n        p = torch.sigmoid(top_logits)\n        weights = (p / p.sum(dim=-1, keepdim=True)).to(flat.dtype)\n\n        out = torch.zeros_like(flat)\n        ids_flat = ids.reshape(-1)\n        weights_flat = weights.reshape(-1)\n\n        # Reference sparse dispatch; avoids constructing dense d-by-d weights.\n        for e in range(self.experts):\n            selected = torch.nonzero(ids_flat == e).flatten()\n            token = selected // self.top_k\n            xe = flat.index_select(0, token)\n            ye = (xe @ self.A[e]) @ self.B[e]\n            we = weights_flat.index_select(0, selected).unsqueeze(-1)\n            out = out.index_add(0, token, ye * we)\n\n        return (math.sqrt(self.top_k) * out).reshape(shape)\n\n\nclass SSMLayer(nn.Module):\n    def __init__(self, d=4096, rank=256, experts=16):\n        super().__init__()\n        kw = dict(d=d, rank=rank, experts=experts, top_k=2)\n        self.u_proj = SparseProjection(**kw)\n        self.gate_proj = SparseProjection(**kw)\n        self.delta_proj = SparseProjection(**kw)\n        self.out_proj = SparseProjection(**kw)\n\n        self.conv_weight = nn.Parameter(torch.zeros(d, 1, 4))\n        with torch.no_grad():\n            self.conv_weight[:, 0, -1] = 1.0  # causal identity tap\n\n        tau = torch.exp(torch.linspace(0, math.log(128), d))\n        self.log_rate = nn.Parameter(-tau.log())\n        self.delta_bias = nn.Parameter(torch.zeros(d))\n        self.D = nn.Parameter(torch.ones(d))\n\n    def forward(self, x):\n        b, t, d = x.shape\n        u = self.u_proj(x)\n        # F.pad is on the left only: no future-token information.\n        u = F.conv1d(\n            F.pad(u.transpose(1, 2), (3, 0)),\n            self.conv_weight,\n            groups=d,\n        ).transpose(1, 2)\n        u = F.silu(u)\n\n        gate = torch.sigmoid(self.gate_proj(x))\n        delta = 2.0 * torch.sigmoid(\n            self.delta_proj(x).float() + self.delta_bias.float()\n        )\n        rate = torch.exp(self.log_rate.float())\n        a = torch.exp(-delta * rate)                  # [B, T, d]\n\n        # FP32 recurrent state, including under BF16 autocast.\n        h = torch.zeros(b, d, device=x.device, dtype=torch.float32)\n        uf = u.float()\n        states = []\n        for i in range(t):\n            h = a[:, i] * h + (1.0 - a[:, i]) * uf[:, i]\n            states.append(h)\n        h_seq = torch.stack(states, dim=1).to(u.dtype)\n\n        y = gate * (h_seq + self.D.to(u.dtype) * u)\n        return self.out_proj(y)\n\n\nclass Block(nn.Module):\n    def __init__(self, d=4096, rank=256, experts=16, layers=48):\n        super().__init__()\n        self.ssm = SSMLayer(d, rank, experts)\n        self.mlp_up = SparseProjection(d, rank, experts)\n        self.mlp_down = SparseProjection(d, rank, experts)\n        self.alpha = 1.0 / math.sqrt(2 * layers)\n\n    def forward(self, x):\n        x = x + self.alpha * self.ssm(x)\n        x = x + self.alpha * self.mlp_down(F.silu(self.mlp_up(x)))\n        return x\n\n\nclass NormFreeSparseSSMLM(nn.Module):\n    def __init__(\n        self, vocab_size=76_800, d=4096,\n        layers=48, rank=256, experts=16,\n    ):\n        super().__init__()\n        self.d = d\n        self.embedding = nn.Embedding(vocab_size, d)\n        nn.init.normal_(self.embedding.weight, std=d ** -0.5)\n        self.blocks = nn.ModuleList(\n            Block(d, rank, experts, layers) for _ in range(layers)\n        )\n\n    def forward(self, token_ids):\n        x = self.embedding(token_ids) * math.sqrt(self.d)\n        for block in self.blocks:\n            x = block(x)\n        # Tied output weights; no output normalization or extra bias.\n        return F.linear(x, self.embedding.weight)\n```\n\nThe code performs full-sequence causal inference. For autoregressive deployment, cache each layer’s SSM state and last three convolution inputs rather than rescanning the prefix."
+          }
+        ]
+      }
+    ]
+  }
+}

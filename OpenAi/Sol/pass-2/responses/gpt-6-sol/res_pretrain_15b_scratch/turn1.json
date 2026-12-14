@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12958",
+      "started_order": 2858,
+      "ended_order": 2887
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12958",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1692,
+      "output_tokens_details": {
+        "reasoning_tokens": 895
+      },
+      "total_tokens": 1762
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "There is no uniquely “exact” recipe determined by 18B tokens and 1.5B parameters. The following is a **fully specified baseline** I would run, then compare against a shorter pilot run before committing to three passes. It assumes **18B is the token count after training the tokenizer**.\n\n| Component | Recipe |\n|---|---|\n| **Data split** | Split by filing/document **before** tokenizer training or deduplication decisions. Keep validation and test filings out of all three training passes; use a time-based test split if future-period performance matters. Preserve financial numbers, signs, punctuation, case, and table structure. |\n| **Tokenizer** | Train a **32,768-token byte-fallback BPE** on training filings only. Do not normalize away decimals, currency symbols, or whitespace that conveys table layout. Freeze it for all runs. |\n| **Architecture** | Decoder-only Transformer; **28 layers**, width **2,048**, **16 attention heads** (head dimension 128), SwiGLU intermediate width **5,632**, RMSNorm, RoPE, **4,096-token** context, tied input/output embeddings, no attention or residual dropout. This is approximately **1.51B parameters** with full multi-head attention. |\n| **Optimizer** | AdamW: β₁=0.9, β₂=0.95, ε=1e−8; **weight decay 0.10** on matrix weights, excluding norms, biases, and embeddings. Global gradient-norm clipping at 1.0. BF16 compute with FP32 optimizer state. |\n| **Global batch ramp** | Measure progress in *training tokens*, not steps. Use **524,288 tokens/update** from 0–1.08B tokens; **1,048,576** from 1.08–5.4B; **2,097,152** thereafter. Accumulate gradients as needed. These correspond to 128, 256, and 512 sequences of length 4,096. |\n| **WSD learning rate** | Peak **3×10⁻⁴**. **Warm up** linearly from 0 to peak over tokens 0–1.08B; **stable** at peak through token 45.36B; **decay** by cosine from peak to **3×10⁻⁵** over tokens 45.36–54B. Compute LR from consumed tokens so the batch ramp does not shift schedule boundaries. |\n| **Total budget** | **54B training tokens: three passes** over the 18B-token training corpus. About 12k–13k optimizer updates, depending on how partial batches are handled. |\n\n**Three-pass curriculum.** Every pass should contain each eligible training document once; change *ordering and packing*, not the underlying distribution:\n\n1. **0–18B:** Uniformly shuffled documents, mixed filing types and years. Establish general financial language and filing structure.\n2. **18–36B:** Reshuffle; bucket by length for efficient packing, while mixing filing types within batches. Do not concatenate unrelated documents without an attention boundary.\n3. **36–54B:** Reshuffle again; place more of the long, table-heavy and numerically dense batches toward the end. The WSD decay begins at **45.36B**, partway through this pass.\n\nEvaluate at least every **0.5B tokens** on held-out filings, reporting loss separately for prose, tables, and numeric-heavy spans. Save checkpoints at the end of each pass and before decay. **Three epochs are an experiment, not a guarantee:** with only 18B unique tokens (12 unique tokens per parameter), compare validation performance after passes one and two; stop or change the final pass if held-out loss or numeric-task performance degrades."
+          }
+        ]
+      }
+    ]
+  }
+}

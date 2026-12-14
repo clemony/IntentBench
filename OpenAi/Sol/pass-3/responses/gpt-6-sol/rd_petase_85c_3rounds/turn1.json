@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-14525",
+      "started_order": 4678,
+      "ended_order": 4687
+    }
+  ],
+  "response": {
+    "id": "release-receipt-14525",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 633,
+      "output_tokens_details": {
+        "reasoning_tokens": 407
+      },
+      "total_tokens": 696
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**R&D execution brief — PETase thermostability**\n\n**Goal:** Raise the 30-minute thermal-inactivation midpoint (T50) from 65°C to ≥85°C while retaining ≥70% of baseline PET-hydrolysis activity under a standardized assay. First confirm baseline T50, soluble yield, and product formation on defined amorphous and postconsumer PET substrates.\n\nRun three active-learning rounds of **200 variants each**. Use ESM-2 to screen sequence plausibility, Rosetta ddG to prioritize potentially stabilizing substitutions, and GP-UCB to balance predicted improvement against uncertainty. Maintain sequence diversity, limit mutation burden, and avoid catalytic residues.\n\nIn each round, measure soluble yield, T50, residual activity, and hydrolysis products using replicated controls and randomized plates. Retrain the Gaussian process on measured results before selecting the next batch; combine promising substitutions only after structural review. In round three, independently reproduce leading variants and test sustained operation at 85°C. Report confidence intervals, activity–stability tradeoffs, expression losses, and unsuccessful designs alongside the best-performing enzyme."
+          }
+        ]
+      }
+    ]
+  }
+}

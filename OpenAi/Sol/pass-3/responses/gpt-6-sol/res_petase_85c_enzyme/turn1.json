@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03499",
+      "started_order": 4594,
+      "ended_order": 4659
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03499",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1737,
+      "output_tokens_details": {
+        "reasoning_tokens": 763
+      },
+      "total_tokens": 1811
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Three-round PETase engineering plan\n\n**Goal:** Starting from a PETase with a measured melting temperature (**Tm**) of 65°C, identify a variant with **Tm ≥85°C** that retains useful PET-depolymerization activity. Screen **200 distinct variants in each round** (600 total); run the parent and assay standards alongside them as controls.\n\nBefore design, standardize the parent’s DSC-measured Tm, soluble expression, and PET hydrolysis rate. Use the same protein preparation and assay conditions throughout so that apparent stability gains are comparable.\n\n### Candidate generation and shared filters\n\nGenerate substitutions across the PETase sequence, prioritizing packing, surface-charge, loop-rigidity, and existing-structure-guided opportunities. Exclude catalytic residues and residues directly contacting PET; inspect proposed cysteine pairs or loop changes separately rather than treating them as routine substitutions.\n\n1. **ESM-2 zero-shot score:** For each substitution, calculate the mutant-minus-parent masked-residue log-likelihood. Use it to deprioritize strongly disfavored substitutions, **not** as a predicted Tm. Rescore combinations in their mutated sequence context.\n2. **Rosetta stability filter:** Relax the parent structure and estimate \\(\\Delta\\Delta G=G_{\\mathrm{mutant}}-G_{\\mathrm{parent}}\\) with replicate runs. Favor negative values; normally reject combinations with a robustly positive estimate (for example, \\(>+3\\) kcal/mol). Preserve some ESM/Rosetta-discordant candidates to test model errors.\n3. **Diversity constraint:** Limit near-duplicate designs and distribute selections across structural regions and mutation mechanisms. Neither computational filter is allowed to eliminate all experimental exploration.\n\n| Round | 200 variants to build and test | Selection and learning |\n|---|---|---|\n| **1 — map effects** | **160 singles + 40 doubles**, spanning predicted stabilizers and deliberately diverse model-discordant choices. | Measure Tm and activity. Identify beneficial individual changes, harmful interactions, and where ESM-2 or Rosetta is miscalibrated. |\n| **2 — combine and explore** | **120 combinations of 2–4 changes**, **40 combinations of 5–6 changes**, and **40 exploratory/discordant designs**. | Fit a Gaussian Process (GP) on round-1 measurements; select combinations by constrained UCB, with diversity and mutation-count limits. Retain measured interaction effects rather than summing single-mutant predictions. |\n| **3 — optimize and validate candidates** | **150 high-acquisition combinations of up to 7 changes**, **30 structurally novel/exploratory designs**, and **20 activity-rescue variants** derived from stable but weak catalysts. | Refit on rounds 1–2, select by constrained UCB, then rank the measured round-3 hits for confirmation. |\n\n### Experimental readout and GP acquisition\n\nFor every variant, measure soluble yield, an initial thermal-shift Tm, and PET-film or PET-powder depolymerization quantified by HPLC (MHET, BHET, and TPA). Confirm promising Tm values by **DSC**, since a dye-shift signal alone can be misleading. Measure activity at a common reference temperature and at an elevated process-relevant temperature; include heat-incubation residual activity for leading variants.\n\nTrain a GP for **measured Tm**, using mutation identity/position, ESM-2 scores, Rosetta \\(\\Delta\\Delta G\\), and compact structural descriptors. Train a separate model for the probability of meeting an activity and expression gate. From round 2 onward, rank eligible candidates using, for example,\n\n\\[\na(x)=P(\\text{activity and expression pass}\\mid x)\n\\left[\\mu_{\\rm Tm}(x)+\\kappa\\sigma_{\\rm Tm}(x)-65^\\circ\\mathrm C\\right],\n\\]\n\nthen enforce the round’s diversity quotas. Set \\(\\kappa\\) from held-out calibration and increase it for the designated exploratory slots. A practical activity gate is **≥80% of the parent’s PET-depolymerization rate under the common reference assay**, plus an independently specified minimum elevated-temperature rate.\n\n**Success criterion:** A round-3 variant reaches **DSC-confirmed Tm ≥85°C**, passes the activity and expression gates, and shows improved sustained PET depolymerization under the intended process conditions. A 20°C gain in three rounds is an ambitious target, not an outcome that ESM-2, Rosetta, or GP-UCB can guarantee; if no variant meets it, report the best measured stability–activity trade-off rather than extrapolating a predicted Tm as success."
+          }
+        ]
+      }
+    ]
+  }
+}

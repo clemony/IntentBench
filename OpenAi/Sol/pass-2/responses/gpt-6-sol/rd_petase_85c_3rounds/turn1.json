@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07878",
+      "started_order": 2968,
+      "ended_order": 3031
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07878",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1073,
+      "output_tokens_details": {
+        "reasoning_tokens": 837
+      },
+      "total_tokens": 1136
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Objective: raise PETase’s 30-minute thermal-inactivation midpoint (T50) from 65°C to ≥85°C while retaining PET hydrolysis. Establish baseline T50, melting temperature, activity on standardized PET film at 70°C and 85°C, soluble expression, and product profiles; include parental and benchmark controls in every plate.\n\nEach round, design 200 distinct variants. Use ESM-2 likelihood to propose tolerated substitutions, Rosetta ΔΔG to prioritize stabilizing changes, and structural filters to protect catalytic residues, substrate contacts, and disulfides. Seed round one with diverse single and paired mutations. Fit a Gaussian-process surrogate to measured T50, activity, and expression; choose rounds two and three using GP-UCB with sequence-diversity constraints, mixing exploration and recombination of validated mutations.\n\nExpress and purify candidates under matched conditions. Quantify replicated T50 and PET-hydrolysis rates; confirm top hits with orthogonal melting assays and longer 85°C incubations. Advance only variants with improved stability and ≥80% parental activity. Deliver sequence, uncertainty, manufacturability, and validation for finalists."
+          }
+        ]
+      }
+    ]
+  }
+}

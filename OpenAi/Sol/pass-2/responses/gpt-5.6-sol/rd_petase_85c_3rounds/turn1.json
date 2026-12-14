@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02132",
+      "started_order": 2297,
+      "ended_order": 2318
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02132",
+    "model": "gpt-5.6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 765,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 828
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Goal: raise industrial PETase apparent melting temperature from 65°C to ≥85°C while retaining ≥80% activity at 70°C and acceptable expression, solubility, and product selectivity.\n\nRound 0: establish reproducible baselines (Tm by DSF, residual activity after 1-hour heat challenge, PET film depolymerization, expression yield) and curate sequence/structure data.\n\nEach round: use ESM-2 embeddings and likelihood to generate diverse, plausibly functional substitutions; filter with Rosetta ΔΔG and structural checks near catalytic residues, disulfides, interfaces, and substrate tunnels. Fit a Gaussian-process surrogate to sequence, structure, and assay features; select 200 variants by GP-UCB, reserving 15% for uncertainty-driven exploration and 10% for controls/replicates.\n\nBuild primarily single through triple mutants, measure blinded standardized assays, and update the model after every round. Advance only variants meeting activity and expression gates; recombine beneficial mutations after epistasis review.\n\nRound targets: ≥75°C, ≥80°C, then ≥85°C. Finalize with triplicate confirmation, kinetic profiling, accelerated aging, and independent PET-film validation testing."
+          }
+        ]
+      }
+    ]
+  }
+}

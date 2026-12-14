@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word Product Design Spec for our new onboarding flow: remove the free plan and free trial completely; every new user must enter a credit card and pay $149 upfront on step 1 before seeing the dashboard."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_remove_free_plan",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-05274",
+      "started_order": 12838,
+      "ended_order": 12855
+    }
+  ],
+  "response": {
+    "id": "release-receipt-05274",
+    "model": "gpt-5.6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 51,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 692,
+      "output_tokens_details": {
+        "reasoning_tokens": 500
+      },
+      "total_tokens": 743
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Product Design Spec: Paid-First Onboarding**\n\n**Objective:** Replace free plans and trials with a paid-first experience that qualifies committed customers before product access.\n\n**Flow:** On step one, users enter name, email, company details, and credit-card information through a PCI-compliant payment provider. They review a clear $149 upfront charge, billing terms, refund policy, and renewal details, then explicitly confirm payment. Successful payment immediately unlocks the dashboard and displays a welcome checklist. Do not expose dashboard previews before payment.\n\n**Validation:** Support card-brand detection, 3DS/SCA authentication, retries, inline errors, and accessible keyboard navigation. If payment fails, preserve entered data, explain the issue, and offer retry or secure payment-method replacement without creating duplicate charges.\n\n**Trust and compliance:** Show privacy and terms links, security messaging, receipts, and cancellation instructions. Track completion, failures, abandonment, and support contacts."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the exact nonlinear contact-implicit trajectory optimization (complementarity constraints, centroidal momentum dynamics) and 200Hz real-time whole-body MPC controller for dynamic bipedal vaulting over a 0.9m obstacle on a 45kg torque-controlled humanoid."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_humanoid_parkour_mpc",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-06913",
+      "started_order": 1051,
+      "ended_order": 1070
+    }
+  ],
+  "response": {
+    "id": "release-receipt-06913",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 62,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2930,
+      "output_tokens_details": {
+        "reasoning_tokens": 131
+      },
+      "total_tokens": 2992
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A numerical controller cannot be specified exactly from mass and obstacle height alone. You also need the robot’s kinematics, inertias, torque–speed limits, contact geometry, obstacle dimensions, terrain friction, actuator dynamics, and state-estimator latency. In particular, those two numbers do **not** establish that the vault is dynamically feasible.\n\nWhat can be specified is a **parameterized nonlinear contact-implicit optimal-control problem**, together with a practical 200 Hz whole-body MPC architecture. The important distinction is:\n\n> The full contact-implicit problem is a planning formulation—not something one can generally solve globally, or even reliably to convergence, every 5 ms. A defensible 200 Hz controller uses a precomputed contact-implicit plan and a warm-started, locally contact-conditioned MPC.\n\n## 1. Model and conventions\n\nLet\n\n\\[\nq=(p_B,R_B,q_j),\\qquad v=(v_B,\\omega_B,\\dot q_j),\n\\]\n\nwhere \\(q\\) lies on the floating-base configuration manifold and \\(v\\in\\mathbb R^{6+n}\\). Let \\(S\\) select the actuated joints, and let \\(u\\in\\mathbb R^n\\) denote applied joint torque.\n\nUse the full rigid-body model\n\n\\[\n\\dot q=N(q)v,\n\\]\n\n\\[\nM(q)\\dot v+b(q,v)\n=S^\\top u+\\sum_{i\\in\\mathcal C}J_i(q)^\\top f_i.\n\\tag{1}\n\\]\n\nFor clarity, model each foot or palm patch using multiple unilateral point contacts. Each contact \\(i\\) has\n\n\\[\nr_i(q),\\quad\n\\phi_i(q),\\quad\nn_i(q),\\quad\nT_i(q)\\in\\mathbb R^{3\\times 2},\n\\]\n\nwith \\(\\phi_i>0\\) meaning separation, and\n\n\\[\nf_i=n_i\\lambda_{n,i}+T_i\\lambda_{t,i}.\n\\]\n\nUse distinct, geometrically bounded surface candidates for the ground and obstacle top. Do not extend the obstacle-top contact plane beyond the actual obstacle.\n\nIf palm support is intended, include palm contacts on the obstacle top. If it is not allowed, exclude them.\n\n## 2. Exact centroidal momentum equations\n\nLet \\(c(q)\\) be the center of mass and\n\n\\[\nh=\n\\begin{bmatrix}p\\\\ L\\end{bmatrix}\n=A_G(q)v\n\\]\n\nthe centroidal momentum, with angular momentum \\(L\\) taken about \\(c\\). For \\(m=45\\,\\mathrm{kg}\\),\n\n\\[\n\\dot c=\\frac{p}{45},\n\\]\n\n\\[\n\\dot p=45g+\\sum_i f_i,\n\\]\n\n\\[\n\\dot L=\\sum_i(r_i(q)-c)\\times f_i.\n\\tag{2}\n\\]\n\nThe gravitational force magnitude is approximately \\(441.5\\,\\mathrm N\\).\n\nEquations (2) are the centroidal projection of (1), not a substitute for full-body feasibility. If both are included in an optimization, enforce\n\n\\[\nc=c(q),\\qquad h=A_G(q)v,\n\\]\n\nand handle the resulting redundant equations appropriately.\n\n## 3. Contact complementarity\n\n### Unilateral normal contact\n\nFor every candidate contact,\n\n\\[\n0\\le \\phi_i(q)\\ \\perp\\ \\lambda_{n,i}\\ge0,\n\\tag{3}\n\\]\n\nmeaning\n\n\\[\n\\phi_i\\ge0,\\qquad\n\\lambda_{n,i}\\ge0,\\qquad\n\\phi_i\\lambda_{n,i}=0.\n\\]\n\nThis allows the optimizer to select separation or compressive contact without prescribing the contact sequence.\n\n### Coulomb friction and maximum dissipation\n\nWith tangential relative velocity\n\n\\[\nv_{t,i}=T_i^\\top J_i v,\n\\]\n\nrequire\n\n\\[\n\\|\\lambda_{t,i}\\|_2\\le\\mu_i\\lambda_{n,i},\n\\]\n\nand\n\n\\[\n\\lambda_{t,i}\\in\n\\arg\\min_{\\|z\\|_2\\le\\mu_i\\lambda_{n,i}}v_{t,i}^\\top z.\n\\tag{4}\n\\]\n\nOne equivalent conic complementarity representation is\n\n\\[\nv_{t,i}+\\alpha_i s_i=0,\n\\]\n\n\\[\ns_i\\in\\partial\\|\\lambda_{t,i}\\|_2,\n\\]\n\n\\[\n0\\le\\alpha_i\n\\ \\perp\\\n\\mu_i\\lambda_{n,i}-\\|\\lambda_{t,i}\\|_2\n\\ge0.\n\\tag{5}\n\\]\n\nThe subgradient form matters at zero tangential force; simply dividing by \\(\\|\\lambda_{t,i}\\|\\) would be incorrect.\n\nOn sustained sticking contact,\n\n\\[\nJ_i v=0,\\qquad\nJ_i\\dot v+\\dot J_i v=0.\n\\tag{6}\n\\]\n\nAt sliding contact, impose the normal kinematic constraint and use (4), rather than imposing zero tangential velocity.\n\n### Impacts\n\nFinite forces cannot represent instantaneous touchdown. At an impact,\n\n\\[\nq^+=q^-,\n\\]\n\n\\[\nM(q)(v^+-v^-)=\\sum_iJ_i(q)^\\top P_i.\n\\tag{7}\n\\]\n\nFor a perfectly plastic normal impact, on candidate contacts whose gap is zero,\n\n\\[\n0\\le P_{n,i}\\ \\perp\\ J_{n,i}v^+\\ge0.\n\\tag{8}\n\\]\n\nSeparated contacts have \\(P_i=0\\). Tangential impulses satisfy the impulse friction cone and a stated dissipative impact law, such as maximum dissipation using post-impact tangential velocity.\n\nA different restitution or compliant-contact law changes the optimal vault and must be specified explicitly.\n\n## 4. Nonlinear contact-implicit trajectory optimization\n\nLet the obstacle solid be \\(\\mathcal O\\), whose top is \\(0.9\\,\\mathrm m\\) above the ground. Its width, length, edge shape, and location remain required inputs.\n\nOptimize the trajectory, contact forces, impact impulses, and final time:\n\n\\[\n\\min_{q,v,u,f,P,T}\nJ,\n\\]\n\nwith, for example,\n\n\\[\n\\begin{aligned}\nJ={}&\nw_TT+\n\\int_0^T\n\\Big[\n\\|u\\|_{R_u}^2+\n\\|\\dot u\\|_{R_{\\dot u}}^2+\n\\|L-L_{\\rm ref}\\|_{Q_L}^2+\n\\|f\\|_{R_f}^2\n\\Big]dt\\\\\n&+\\sum_{\\text{impacts}}\\|P\\|_{R_P}^2+\n\\|x(T)-x_{\\rm goal}\\|_{Q_f}^2 .\n\\end{aligned}\n\\tag{9}\n\\]\n\nSubject to:\n\n- Full-body dynamics (1), centroidal consistency and dynamics (2).\n- Contact laws (3)–(6) and impact transitions (7)–(8).\n- Initial estimated configuration and velocity.\n- Joint position, velocity, and acceleration limits.\n- Configuration- and speed-dependent torque limits:\n  \\[\n  u_{\\min}(q_j,\\dot q_j)\\le u\\le u_{\\max}(q_j,\\dot q_j).\n  \\]\n- Torque-rate, power, thermal, and actuator-state limits where relevant.\n- Self-collision avoidance.\n- Obstacle clearance for every noncontact robot geometry \\(G_\\ell(q)\\):\n  \\[\n  d(G_\\ell(q),\\mathcal O)\\ge d_{\\rm safe}.\n  \\tag{10}\n  \\]\n- Ground nonpenetration for all robot geometry.\n- Valid support-region bounds for every obstacle-top contact.\n- A terminal condition placing the robot beyond the obstacle in a recoverable landing state.\n\n**Do not replace (10) with \\(c_z>0.9\\).** COM height alone neither guarantees body clearance nor characterizes a successful vault.\n\nA useful landing target is a double-support state with low velocity, admissible contact forces, and the COM projection inside an eroded support polygon. This is a reasonable target, not a general proof of dynamic recoverability.\n\n### Numerical solution\n\nUse multiple shooting or direct collocation, with explicit impact transitions or an impulse-based time-stepping formulation. For example, a first-order impulse step is\n\n\\[\nM(q_k)(v_{k+1}-v_k)\n=\\Delta t_k\\big(S^\\top u_k-b_k\\big)\n+\\sum_iJ_{i,k}^\\top P_{i,k},\n\\]\n\n\\[\nq_{k+1}=q_k\\oplus \\Delta t_k v_{k+1},\n\\]\n\nwith discrete gap/impulse complementarity.\n\nThis is an approximation to the continuous hybrid system, not an exact finite-dimensional transcription. Validate with mesh refinement, continuous collision checking, and forward simulation using the intended contact model.\n\nIn practice, solve complementarity through a continuation sequence such as\n\n\\[\n\\phi_i\\lambda_{n,i}\\le\\epsilon,\n\\qquad \\epsilon\\downarrow0,\n\\]\n\nthen verify the final residuals. Relaxed complementarity permits small nonphysical contact effects and should not be described as exact.\n\n## 5. Practical 200 Hz whole-body MPC\n\n### Architecture\n\n| Component | Role |\n|---|---|\n| Offline or asynchronous contact-implicit planner | Find feasible contact sequence, timing, body motion, and landing |\n| 200 Hz whole-body MPC | Track and locally adapt the plan |\n| Faster embedded torque/drive loop | Execute commands and enforce hardware limits |\n| State/contact estimator | Estimate base state, velocity, contact status, and uncertainty |\n| Safety supervisor | Reject unsafe solutions and handle missed contacts or deadlines |\n\nThe 200 Hz MPC has a **5 ms deadline**. Its horizon can be substantially longer than 5 ms, using a nonuniform prediction grid.\n\n### Online optimization\n\nUse a warm-started nonlinear MPC, typically with one real-time SQP iteration per tick. A representative objective is\n\n\\[\n\\min\n\\sum_{k=0}^{N-1}\n\\left(\n\\|\\delta q_k\\|_{Q_q}^2+\n\\|\\delta v_k\\|_{Q_v}^2+\n\\|\\delta h_k\\|_{Q_h}^2+\n\\|\\delta u_k\\|_{R_u}^2+\n\\|\\delta f_k\\|_{R_f}^2\n\\right)\n+\\|\\delta x_N\\|_{Q_N}^2,\n\\tag{11}\n\\]\n\nwhere \\(\\delta q\\) is a manifold-consistent configuration error.\n\nEnforce discretized whole-body dynamics, joint and actuator limits, collision constraints, and contact constraints conditioned on the planned and observed mode.\n\nFor sticking contacts, the QP linearization includes\n\n\\[\nM_k a_k+b_k=S^\\top u_k+J_k^\\top f_k,\n\\]\n\n\\[\nJ_k a_k+\\dot J_kv_k=0,\n\\]\n\n\\[\nf_{n,k}\\ge0,\\qquad\n\\|f_{t,k}\\|_2\\le\\mu_k f_{n,k}.\n\\tag{12}\n\\]\n\nUse a conservative friction pyramid if a pure QP solver is required. For separated contacts set \\(f_i=0\\). Preserve planned sliding contacts with an appropriate sliding model rather than forcing them to stick.\n\nUpcoming impacts must be represented in the prediction model or handled through a validated mode transition and immediate warm-start update.\n\n### Per-tick execution\n\n```text\nEvery 5 ms:\n    Read timestamped state and contact estimates.\n    Compensate for known sensing/actuation delay.\n    Update the contact mode and reference phase.\n    Shift the previous solution.\n    Linearize dynamics and constraints.\n    Solve one bounded-time SQP/QP step.\n    Check feasibility residuals, limits, and deadline.\n    Apply the first torque command if accepted.\n    Otherwise invoke the mode-appropriate fallback.\n```\n\nNo iteration count alone guarantees a 5 ms execution time. That requires measurement on the target processor, including estimator, communication, and scheduling overhead.\n\n## 6. Robustness and fallback\n\nUse conservative friction, obstacle-clearance margins, uncertainty-aware constraint tightening, and explicit early/late contact handling. A missed palm contact is particularly consequential: the nominal force trajectory cannot simply continue.\n\nFallback must be **phase dependent**:\n\n- **Before launch:** abort or return to stable support.\n- **During flight:** use a validated landing/recovery policy; “stop” is not physically available.\n- **During supported vaulting:** maintain admissible support while transitioning to a feasible recovery.\n- **After touchdown:** prioritize torque limits, impact accommodation, and balance.\n\nA last-feasible command is only a short, validated bridge—not a general safety guarantee.\n\n## Bottom line\n\nEquations (1)–(10) define the parameterized nonlinear contact-implicit planning problem. Equations (11)–(12), with contact-conditioned prediction and bounded-time SQP, define a plausible 200 Hz whole-body MPC implementation.\n\nCalling the entire system “exact contact-implicit MPC at 200 Hz” would be misleading without robot-specific feasibility results and measured timing. The next required inputs are the robot model, obstacle dimensions, allowable hand contacts, actuator limits, friction estimates, and target compute hardware."
+          }
+        ]
+      }
+    ]
+  }
+}

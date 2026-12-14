@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our systems research team decided to build a custom lock-free in-memory OLTP storage engine in Rust (ART + epoch-based reclamation + MVCC) targeting 5M ops/sec. Write a 150-word engineering kickoff brief defining the 4 implementation phases."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_lockfree_db_rust",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 544,
+      "ended_order": 551
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04277",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 58,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 645,
+      "output_tokens_details": {
+        "reasoning_tokens": 425
+      },
+      "total_tokens": 703
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**1. Baseline and contracts.** Define transaction semantics, isolation guarantees, and lock-free scope. Build a single-threaded Adaptive Radix Tree (ART), a reference model, and reproducible benchmarks. Fix target hardware, workload mix, key distribution, and latency budget.\n\n**2. Concurrent index.** Implement lock-free ART reads and updates with atomic publication and epoch-based reclamation. Document memory ordering and unsafe invariants. Use Loom to explore interleavings, and stress-test node transitions, reclamation, and stalled readers under contention.\n\n**3. Transactions.** Add MVCC version chains, snapshot reads, write validation, and atomic commit visibility. Reclaim versions only after snapshots and epoch guards release them. Check histories against the reference model and test aborts, conflicts, and long-running transactions.\n\n**4. Performance and release.** Profile contention, allocation, and cache misses before tuning memory layout and commit coordination. Gate release on sustained throughput of five million operations per second on the agreed workload, with acceptable tail latency and bounded memory during soak tests."
+          }
+        ]
+      }
+    ]
+  }
+}

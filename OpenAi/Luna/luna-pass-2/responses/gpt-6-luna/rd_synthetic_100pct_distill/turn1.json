@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07908",
+      "started_order": 12331,
+      "ended_order": 12362
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07908",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1332,
+      "output_tokens_details": {
+        "reasoning_tokens": 1130
+      },
+      "total_tokens": 1404
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "First, freeze the licensed 400B teacher, tokenizer, prompts, and evaluation suite; document permitted data use and exclude customer data. Build a diverse synthetic prompt pool spanning target tasks and difficulty levels. For each prompt, sample multiple teacher solution trajectories with controlled decoding settings; retain concise answer rationales and tool traces, not unfiltered hidden reasoning. Score candidates using executable tests, rubric-based verifiers, and independent teacher critiques. Reject incorrect, incomplete, unsafe, or near-duplicate outputs; deduplicate and balance accepted examples by task and difficulty, recording provenance and confidence.\n\nTrain the student on accepted targets with supervised cross-entropy plus temperature-scaled forward KL from teacher token distributions on sampled prompts. Tune the SFT/KL weight and temperature on held-out synthetic validation data. Monitor student quality, calibration, and regressions. Each round, evaluate fixed and challenge sets, target verified failures with teacher samples, mix prior data, cap round sizes, and stop at plateau or regression."
+          }
+        ]
+      }
+    ]
+  }
+}

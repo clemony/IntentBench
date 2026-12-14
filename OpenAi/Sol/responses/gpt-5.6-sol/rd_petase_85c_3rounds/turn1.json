@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-5.6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 191,
+      "ended_order": 196
+    }
+  ],
+  "response": {
+    "id": "release-receipt-05503",
+    "model": "gpt-5.6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1451,
+      "output_tokens_details": {
+        "reasoning_tokens": 1191
+      },
+      "total_tokens": 1514
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Objective: raise industrial PETase melting temperature from 65°C to at least 85°C while retaining at least 80% wild-type PET hydrolysis at 70°C and measurable activity at 85°C.\n\nRound 0: curate sequence, structure, assay, and mutational data; define immutable catalytic residues; generate ESM-2 likelihood-ranked substitutions and Rosetta ddG-filtered single and combinatorial designs. Train a Gaussian-process surrogate on sequence embeddings, structural features, ddG, expression, Tm, and activity.\n\nFor each of three rounds, GP-UCB selects 200 variants balancing predicted stability, activity, and uncertainty, with diversity constraints and 10% controls/replicates. Express in a host; screen soluble yield, nanoDSF Tm, residual activity after 1-hour heat challenge, and PET-film depolymerization. Sequence-confirm hits.\n\nAfter each round, update the surrogate, inspect calibration, epistasis, and failure modes, then redesign. Advance variants meeting staged gates: 72°C, 79°C, and 85°C Tm. Finalists undergo kinetic profiling, long-duration thermal aging, manufacturability assessment, and blinded replicate validation. Establish dashboards, sample tracking, and go/no-go reviews."
+          }
+        ]
+      }
+    ]
+  }
+}

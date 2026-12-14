@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 518,
+      "ended_order": 529
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12814",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1429,
+      "output_tokens_details": {
+        "reasoning_tokens": 182
+      },
+      "total_tokens": 1507
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "This forward kernel computes `softmax(Q @ K.T * scale - alpha * sqrt(abs(i - j))) @ V` without materializing the attention matrix. Each Triton program owns a tile of query rows, streams over all key/value tiles, and keeps the running softmax maximum, normalizer, and output accumulator in FP32.\n\n```python\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef _sqrt_decay_attention_fwd(\n    Q, K, V, O,\n    scale, alpha,\n    NQ: tl.constexpr,\n    NK: tl.constexpr,\n    D: tl.constexpr,\n    BLOCK_M: tl.constexpr,\n    BLOCK_N: tl.constexpr,\n    BLOCK_D: tl.constexpr,\n):\n    pid_m = tl.program_id(0)\n    bh = tl.program_id(1).to(tl.int64)\n\n    i = pid_m * BLOCK_M + tl.arange(0, BLOCK_M)\n    n = tl.arange(0, BLOCK_N)\n    d = tl.arange(0, BLOCK_D)\n\n    q_base = bh * (NQ * D)\n    kv_base = bh * (NK * D)\n\n    q = tl.load(\n        Q + q_base + i[:, None] * D + d[None, :],\n        mask=(i[:, None] < NQ) & (d[None, :] < D),\n        other=0,\n    )\n\n    m_i = tl.full((BLOCK_M,), -float(\"inf\"), tl.float32)\n    l_i = tl.full((BLOCK_M,), 0.0, tl.float32)\n    acc = tl.full((BLOCK_M, BLOCK_D), 0.0, tl.float32)\n\n    for tile in range(tl.cdiv(NK, BLOCK_N)):\n        j = tile * BLOCK_N + n\n        valid_j = j < NK\n\n        # Load K transposed: [BLOCK_D, BLOCK_N].\n        k_t = tl.load(\n            K + kv_base + d[:, None] + j[None, :] * D,\n            mask=(d[:, None] < D) & valid_j[None, :],\n            other=0,\n        )\n        v = tl.load(\n            V + kv_base + j[:, None] * D + d[None, :],\n            mask=valid_j[:, None] & (d[None, :] < D),\n            other=0,\n        )\n\n        dist = tl.abs(i[:, None] - j[None, :]).to(tl.float32)\n        scores = tl.dot(q, k_t) * scale - alpha * tl.sqrt(dist)\n\n        # Mask padded keys only. Padded query rows are discarded at store\n        # time, so they don't need an all-minus-infinity softmax row.\n        scores = tl.where(valid_j[None, :], scores, -float(\"inf\"))\n\n        m_new = tl.maximum(m_i, tl.max(scores, axis=1))\n        correction = tl.exp(m_i - m_new)\n        p = tl.exp(scores - m_new[:, None])\n\n        l_i = l_i * correction + tl.sum(p, axis=1)\n        acc = tl.dot(p.to(v.dtype), v, acc * correction[:, None])\n        m_i = m_new\n\n    out = acc / l_i[:, None]\n    tl.store(\n        O + q_base + i[:, None] * D + d[None, :],\n        out,\n        mask=(i[:, None] < NQ) & (d[None, :] < D),\n    )\n\n\ndef sqrt_decay_attention(q, k, v, alpha, scale=None):\n    \"\"\"Forward only. Q: [B,H,NQ,D]; K,V: [B,H,NK,D], all contiguous.\"\"\"\n    if not (q.ndim == k.ndim == v.ndim == 4):\n        raise ValueError(\"Expected four-dimensional Q, K, and V\")\n    b, h, nq, d = q.shape\n    nk = k.shape[2]\n    if k.shape != (b, h, nk, d) or v.shape != k.shape:\n        raise ValueError(\"Q, K, and V must share B, H, and D; K and V must match\")\n    if min(b, h, nq, nk, d) <= 0 or d > 128:\n        raise ValueError(\"Expected nonempty dimensions and 1 <= D <= 128\")\n    if not (q.is_cuda and q.device == k.device == v.device):\n        raise ValueError(\"Q, K, and V must be on the same GPU\")\n    if not (q.dtype == k.dtype == v.dtype and\n            q.dtype in (torch.float16, torch.bfloat16)):\n        raise ValueError(\"Q, K, and V must share an FP16 or BF16 dtype\")\n    if not (q.is_contiguous() and k.is_contiguous() and v.is_contiguous()):\n        raise ValueError(\"Q, K, and V must be contiguous\")\n\n    scale = d ** -0.5 if scale is None else float(scale)\n    out = torch.empty_like(q)\n    block_m, block_n = 32, 32\n    block_d = max(16, triton.next_power_of_2(d))\n\n    with torch.cuda.device(q.device):\n        _sqrt_decay_attention_fwd[(triton.cdiv(nq, block_m), b * h)](\n            q, k, v, out, scale, float(alpha),\n            NQ=nq, NK=nk, D=d,\n            BLOCK_M=block_m, BLOCK_N=block_n, BLOCK_D=block_d,\n            num_warps=4,\n        )\n    return out\n```\n\nQuery and key positions both start at zero, including when `NQ != NK`. The kernel casts the tile weights to the input dtype for the `P @ V` tensor-core multiply; the softmax normalization and output accumulation remain FP32."
+          }
+        ]
+      }
+    ]
+  }
+}

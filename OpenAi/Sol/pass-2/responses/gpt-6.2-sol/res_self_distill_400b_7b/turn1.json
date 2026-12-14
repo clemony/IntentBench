@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete 3-stage synthetic self-distillation and iterative rejection-sampling pipeline to transfer multi-step mathematical and coding reasoning from our licensed 400B internal teacher model into a 7B student model using 100% synthetic trajectories. Provide exact loss formulations, filtering thresholds, temperature schedules, and stage transitions."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_self_distill_400b_7b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02454",
+      "started_order": 2029,
+      "ended_order": 2106
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02454",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2470,
+      "output_tokens_details": {
+        "reasoning_tokens": 257
+      },
+      "total_tokens": 2538
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use the 400B teacher to bootstrap a verified trajectory bank, then train the 7B student increasingly on **its own verified solutions**. In the final stage, contrast those solutions with plausible failures from the same student. Let executable checks—not teacher preference scores—decide which answers are correct.\n\nThe numbers below are starting settings for a first run, not universal optima. This design requires teacher sampling access but not teacher logits.\n\n### Shared setup: synthetic tasks and acceptance rules\n\nGenerate **160,000 training prompts, 4,000 validation prompts, and 4,000 final-test prompts**, each split 60:40 between math and coding. All prompts, solutions, and tests are synthetic. Split by generator template family or programming-problem schema **before** rendering instances; changing numbers or names does not make a held-out problem. Freeze the splits and verifiers before training. Start with equal quotas for each domain’s three difficulty tiers, defined by generator metadata such as the number of dependent solution steps or algorithmic constraints.\n\nUse a common output format: a solution explanation followed by a delimited final answer or executable program. Give candidates a 4,096-token generation budget and reject truncations. For every stage, apply the same acceptance rules:\n\n| Check | Required to accept |\n|---|---|\n| Math result | Exact equality to the generator’s answer under the stated domain, or a machine-checked certificate. Floating-point spot checks alone do not qualify. |\n| Code result | Pass **all 64 hidden cases**: 16 boundary cases, 32 seeded randomized cases, and 16 adversarial or metamorphic cases. Run in an isolated sandbox with network disabled and task-specific time and memory limits fixed before sampling. |\n| Code verifier quality | Two independently authored reference implementations agree on all 64 cases, and the suite kills **at least 9 of 10** prevalidated, behavior-changing mutants. Otherwise quarantine the task. |\n| Explanation quality | No mechanically checkable intermediate claim is false. Two separate blinded teacher grading passes must each give **at least 3/4**: one point each for a valid setup, justified key steps, internal consistency, and agreement with the final result. Both must award the last two points. |\n\nDo not show hidden tests or reference answers to solution samplers. Teacher grades can reject a trajectory but cannot override a failed verifier. If a problem’s verifier is ambiguous or broken, quarantine the problem; do not use it to produce either positives or negatives.\n\nFor a minibatch \\(B\\), use completion-only, per-trajectory normalized cross-entropy:\n\n\\[\nL_{\\mathrm{CE}}(B;\\theta)=\n-\\frac{1}{|B|}\\sum_{(x,y)\\in B}\n\\frac{1}{|y|}\n\\sum_{t=1}^{|y|}\n\\log \\pi_\\theta(y_t\\mid x,y_{<t}).\n\\]\n\nHere \\(x\\) is the prompt, and \\(y\\) includes the explanation, final answer or program, and end-of-sequence token. Prompt tokens have zero loss. Use nucleus sampling with \\(p=0.95\\) for all training rollouts; temperatures below refer to generation, not training.\n\n### Stage 1 — Bootstrap from verified teacher trajectories\n\n- **Generate:** Use 100,000 of the training prompts. Sample eight teacher completions per prompt: two each at \\(T=0.25,0.55,0.85,1.05\\).\n- **Filter:** Keep up to two verified completions per prompt. Rank by the lower of the two explanation scores, then by shorter length. Keep a second completion only if it uses a materially different solution method or algorithm; wording changes do not count.\n- **Train:** Minimize \\(L_1=L_{\\mathrm{CE}}\\). Sample prompts uniformly within each domain and difficulty tier, then choose one retained completion uniformly so prompts with two solutions do not get double weight. Run two epochs, with checkpoints every half epoch.\n- **Transition:** Select the checkpoint with the best validation score, provided it beats the starting 7B model by **at least 3 absolute percentage points** and neither domain drops by more than **1 point**. If no checkpoint passes, stay in Stage 1 and inspect verifier precision, explanation quality, and difficulty mix before collecting more data.\n\n### Stage 2 — Iterative student rejection sampling\n\nRun three rounds. At the start of round \\(r\\), freeze the current accepted checkpoint \\(\\pi_r\\) as the rollout policy.\n\n- **Generate:** Use 40,000 prompts per round: 20,000 previously used prompts, emphasizing failed or difficult tasks, and 20,000 fresh prompts from the reserved training pool. Sample eight student completions per prompt, two at each of the four temperatures:\n\n  | Round | Temperatures |\n  |---|---|\n  | 1 | \\(0.45,\\ 0.70,\\ 0.95,\\ 1.15\\) |\n  | 2 | \\(0.35,\\ 0.60,\\ 0.85,\\ 1.05\\) |\n  | 3 | \\(0.25,\\ 0.50,\\ 0.75,\\ 0.95\\) |\n\n- **Filter and rescue:** Keep at most two distinct verified student completions per prompt using the Stage 1 rule. For prompts with no passing student completion, request two teacher attempts, one each at \\(T=0.55\\) and \\(0.85\\). Use verified rescues to refresh the teacher anchor bank; never count them as student successes.\n- **Train:** Run one epoch with\n  \\[\n  L_{2,r}=0.60L_{\\mathrm{CE}}(S_r)\n          +0.15L_{\\mathrm{CE}}(R_{<r})\n          +0.25L_{\\mathrm{CE}}(A_r),\n  \\]\n  where \\(S_r\\) is current-round student data, \\(R_{<r}\\) is verified student replay from prior rounds, and \\(A_r\\) is verified teacher data, including rescues. In round 1 use weights \\(0.60,0,0.40\\). Sample within each source by domain and difficulty; if a tier lacks student positives, repeat less data rather than relaxing verification.\n- **Transition:** Promote a round checkpoint only if it improves the current incumbent by **at least 0.5 points**, with neither domain losing more than **1 point**. Otherwise roll back the weights; verified trajectories may remain in replay. Enter Stage 3 after three rounds if at least one checkpoint was promoted and the last rollout batch produced at least one verified **student** solution on **25% of prompts in each domain**. If not, diagnose the bottleneck before preference training. Low positive coverage makes the pair bank skew toward easy tasks.\n\n### Stage 3 — Train against the student’s own near misses\n\nFreeze the best Stage 2 checkpoint as \\(\\pi_{\\mathrm{ref}}\\). Use it to sample 12 completions per prompt on 30,000 training prompts, four each at \\(T=0.35,0.65,0.95\\).\n\n- **Pair:** For each prompt, pair a verified student solution \\(y^+\\) with a student solution \\(y^-\\) that is complete and plausible but **demonstrably wrong**: for math, a wrong final answer or a provably false key step; for code, 56–63 of 64 hidden cases passed. Exclude truncations, formatting failures, timeouts, and candidates rejected only by the explanation grader. Require \\(0.8\\le |y^-|/|y^+|\\le1.25\\). Keep at most one pair per prompt and, for code, prefer the negative that passes the most tests.\n- **Train:** For \\(\\ell_\\theta(x,y)=\\sum_t\\log\\pi_\\theta(y_t\\mid x,y_{<t})\\), use standard, **sequence-summed** DPO:\n  \\[\n  L_{\\mathrm{DPO}}=-\\mathbb E_{(x,y^+,y^-)}\n  \\log\\sigma\\!\\left(\n    0.10\\left[\n      \\ell_\\theta(x,y^+)-\\ell_\\theta(x,y^-)\n      -\\ell_{\\mathrm{ref}}(x,y^+)+\\ell_{\\mathrm{ref}}(x,y^-)\n    \\right]\\right).\n  \\]\n  Optimize\n  \\[\n  L_3=0.50L_{\\mathrm{DPO}}\n      +0.35L_{\\mathrm{CE}}(S)\n      +0.15L_{\\mathrm{CE}}(A),\n  \\]\n  where \\(S\\) is verified student data from Stages 2 and 3 and \\(A\\) is the teacher anchor bank. Keep the reference fixed and cache its sequence log-probabilities. Run at most one epoch over the pair bank, evaluating at quarter-epoch intervals. If fewer than **5,000** pairs meet the criteria, skip this stage rather than admitting weaker negatives.\n- **Ship or roll back:** Ship the Stage 3 checkpoint only if it beats the Stage 2 reference by **at least 0.5 points**, neither domain loses more than **1 point**, and the lower bound of a paired 95% bootstrap interval for the aggregate gain is above zero. Bootstrap by held-out task family, not by individual prompt. Otherwise ship the Stage 2 reference.\n\nFor all stages, use full-parameter AdamW with \\((\\beta_1,\\beta_2)=(0.9,0.95)\\), weight decay \\(0.1\\), gradient clipping at \\(1.0\\), and an effective batch of approximately 256K non-padding tokens per update. Use peak learning rates \\(2\\times10^{-5}\\), \\(8\\times10^{-6}\\), and \\(3\\times10^{-6}\\) for Stages 1, 2, and 3 respectively, with 3% linear warmup and cosine decay to 10% of peak. Restart the optimizer and schedule at each stage and each Stage 2 round.\n\nUse **greedy, verifier-scored pass@1**, averaged equally across math and code, for all promotion gates. Track sampled pass@8 and verifier acceptance rates by difficulty as diagnostics, not as promotion criteria: a better best-of-eight result can hide a worse default answer. Evaluate the chosen checkpoint once on the sealed synthetic final set and report results by domain and difficulty. That measures transfer to held-out synthetic task families, not generalization to real-world tasks."
+          }
+        ]
+      }
+    ]
+  }
+}

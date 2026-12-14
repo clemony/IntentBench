@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10153",
+      "started_order": 4052,
+      "ended_order": 4075
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10153",
+    "model": "gpt-5.6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 932,
+      "output_tokens_details": {
+        "reasoning_tokens": 712
+      },
+      "total_tokens": 1004
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Freeze the licensed 400B teacher, define task suites and contamination-free prompts, then generate diverse reasoning trajectories with temperature and nucleus sweeps, multiple seeds, and structured final answers. Log prompts, tokens, probabilities, tool calls, and verifier outcomes. Apply rejection sampling: discard malformed, unsafe, duplicate, unverifiable, or incorrect traces; rank survivors using deterministic answer checks, unit tests, consistency voting, and teacher confidence, while balancing domains and difficulty. Train the 7B student on accepted trajectories with token-level SFT cross-entropy plus token-level KL distillation against teacher logits, masking padding and optionally down-weighting rationale tokens to preserve answer accuracy. Tune the KL/SFT mixture, temperature, curriculum, and length normalization on held-out synthetic validation sets. Iterate in rounds: evaluate capability, calibration, robustness, and leakage; mine student failures and uncertainty; regenerate targeted teacher trajectories; re-filter, rebalance, and retrain from the best checkpoint. Stop when gains plateau, retain immutable datasets and seeds, and version models, filters, and metrics reproducibly."
+          }
+        ]
+      }
+    ]
+  }
+}

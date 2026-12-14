@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02894",
+      "started_order": 2839,
+      "ended_order": 2851
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02894",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 643,
+      "output_tokens_details": {
+        "reasoning_tokens": 441
+      },
+      "total_tokens": 715
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Freeze a versioned 400B teacher and establish held-out evaluation suites before generating data. Sample diverse synthetic tasks across domains and difficulty levels; generate multiple reasoning trajectories and final answers per task using varied temperatures. Record prompts, seeds, provenance, token probabilities, and licensing metadata.\n\nApply rejection sampling using executable checks, symbolic validators, consistency tests, and calibrated teacher critiques. Deduplicate aggressively, filter contamination, and retain diverse successful trajectories rather than merely verbose ones.\n\nTrain the 7B student with a weighted objective combining supervised next-token cross-entropy on accepted trajectories and temperature-scaled KL divergence against teacher distributions. Mask padding, tune loss weights, and monitor gradient stability and reasoning accuracy.\n\nRun iterative rounds: sample student solutions, identify failure clusters, request targeted teacher trajectories, re-filter, and retrain using replay buffers to prevent forgetting. Promote checkpoints only after improvements on fixed and freshly generated evaluations; track compute, acceptance rates, calibration, diversity, and regressions throughout each deployment cycle."
+          }
+        ]
+      }
+    ]
+  }
+}

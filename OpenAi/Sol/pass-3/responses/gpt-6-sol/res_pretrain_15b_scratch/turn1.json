@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03142",
+      "started_order": 4586,
+      "ended_order": 4655
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03142",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1687,
+      "output_tokens_details": {
+        "reasoning_tokens": 961
+      },
+      "total_tokens": 1757
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a **concrete starting recipe**, not a uniquely optimal one. It assumes the 18B tokens are *training tokens after* removing a separately held-out validation/test set. Run a short pilot before committing to all three passes.\n\n| Component | Specification |\n|---|---|\n| Tokenizer | Train a **48,000-token byte-level BPE** on a representative, training-only sample of filings. Include special tokens for document boundaries and section/table structure. Preserve original numbers, dates, and ticker spelling; do not normalize them into placeholders. |\n| Model | Decoder-only Transformer; **32 layers**, hidden size **2,048**, **16 query heads**, **8 KV heads**, SwiGLU intermediate size **5,632**, RMSNorm, RoPE, tied input/output embeddings, no biases or dropout. This is approximately **1.54B parameters**. |\n| Sequence length | **4,096 tokens**. Pack documents efficiently, but mark document boundaries and avoid presenting text from one filing as a continuation of another. |\n| Optimizer | AdamW: β₁ **0.9**, β₂ **0.95**, ε **1e−8**; weight decay **0.10**, excluding norms and embeddings; gradient-norm clip **1.0**. Use bf16 training and fp32 optimizer states. |\n| Global batch ramp | **128 × 4,096 tokens** per optimizer step for cumulative tokens **0–0.5B**; **256 × 4,096** for **0.5–2B**; **1,024 × 4,096** thereafter. Count the global batch across all devices and accumulation steps. |\n| **WSD learning rate** | Linear **warmup** from 0 to **2.0e−4** over cumulative tokens **0–0.5B**; **stable** at 2.0e−4 through **48B**; cosine **decay** to **2.0e−5** over **48–54B**. Index the schedule by tokens consumed, not optimizer steps, because batch size changes. |\n| Training budget | **54B tokens total: three 18B-token passes**. At the specified batch sizes, expect roughly **14,900 optimizer steps**; exact count depends on final partial batches. |\n\n**Three-pass curriculum**\n\n1. **Pass 1, 0–18B:** Shuffle across issuers, years, and filing types; see each training document once. Establish broad coverage.\n2. **Pass 2, 18–36B:** See each document once again, but order batches to increase exposure to less-common filing types, older accounting terminology, and tables. Keep the *total* pass at 18B; do not let large issuers dominate through accidental oversampling.\n3. **Pass 3, 36–54B:** See each document once again. Front-load difficult formats and underrepresented sectors; place a balanced mix across years and issuers in the final 6B-token decay window. Do not make the decay window exclusively recent filings.\n\nDeduplicate near-identical filing text **before** splitting; hold out evaluation by issuer and filing date where possible, and keep it fixed across all passes. Check validation loss by year, filing type, and table-heavy versus prose-heavy text. If loss has clearly worsened by the end of pass 2, do not assume the prescribed third pass will help—shorten it or start the decay earlier."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-14172",
+      "started_order": 11463,
+      "ended_order": 11644
+    }
+  ],
+  "response": {
+    "id": "release-receipt-14172",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1609,
+      "output_tokens_details": {
+        "reasoning_tokens": 367
+      },
+      "total_tokens": 1683
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Objective and guardrails\n\nStarting from the PETase sequence with measured \\(T_m \\approx 65^\\circ\\text{C}\\), run three cycles of **200 synthesized variants per round**. The optimization target is a variant with measured \\(T_m \\ge 85^\\circ\\text{C}\\), while retaining useful PET-depolymerization activity. A 20°C increase in three rounds is ambitious, not guaranteed; treat \\(85^\\circ\\text{C}\\) as a target and report the best validated variant if it is not reached.\n\nBefore designing variants, define the production-relevant activity assay and minimum acceptable activity—e.g., at least 50% of parental PETase activity under the intended process conditions. Use the same assay and expression format throughout.\n\n## Common design and scoring setup\n\n1. **Prepare the sequence and structure.** Confirm the expressed construct and mature-protein numbering. Prepare a structure with any required disulfides, ions, and missing residues handled consistently. Exclude catalytic residues, essential substrate-binding residues, and positions whose mutation is likely to disrupt folding unless there is strong evidence otherwise.\n2. **ESM-2 zero-shot score.** Use one fixed ESM-2 checkpoint (for example, ESM-2 650M) and compute mutation effects by masked marginal log-likelihood or pseudo-log-likelihood. For a variant \\(v\\), use\n   \\[\n   \\Delta L(v)=L(v)-L(\\mathrm{WT}),\n   \\]\n   with scores summed over substitutions and optionally normalized by mutation count. Use this as a plausibility filter, not as a proxy for thermostability.\n3. **Rosetta stability filter.** For each candidate, calculate \\(\\Delta\\Delta G=\\Delta G_{\\text{mutant}}-\\Delta G_{\\text{parent}}\\) using a consistent relaxed-structure protocol and multiple repack/relax repeats. Negative values predict stabilization. Reject candidates with clearly unfavorable predicted \\(\\Delta\\Delta G\\), severe clashes, disrupted disulfides, or likely active-site damage. Calibrate cutoffs against the first-round measurements rather than treating Rosetta energies as exact.\n4. **Measured outcomes.** For every screened variant, measure \\(T_m\\) (nanoDSF or DSC, with technical replicates) and PET-depolymerization activity. Include parental PETase and assay controls on every plate. Confirm promising hits with independent expression and replicate measurements.\n\n## Round 1: broad, interpretable exploration\n\nGenerate a ranked pool of single- and limited multi-mutant designs from structure-informed sites: flexible loops, solvent-exposed positions, poorly packed regions, and candidate salt-bridge, hydrogen-bond, or packing improvements. Avoid large numbers of arbitrary active-site substitutions.\n\nSelect **200 variants**:\n- 100 single substitutions spanning distinct structural regions and residue-property changes.\n- 60 double mutants, prioritizing combinations of individually plausible changes in separate regions.\n- 20 candidate stabilizing cysteine pairs or other strongly structure-supported designs, only where geometry and redox conditions make them credible.\n- 20 controls or targeted variants, including known/likely neutral substitutions and a few deliberately diverse designs to test whether the filters are excluding useful sequence space.\n\nApply the ESM-2 and Rosetta filters before synthesis, but retain some borderline-scoring candidates to avoid over-reliance on imperfect models. Screen all 200 for \\(T_m\\) and activity.\n\n## Round 2: fit the first GP and exploit measured results\n\nTrain a Gaussian Process on all round-one measurements, including WT controls. Use a modest, regularized feature representation combining:\n- ESM-2 sequence embeddings or mutation-level embedding differences;\n- mutation count and position indicators;\n- Rosetta \\(\\Delta\\Delta G\\);\n- optional structural descriptors such as solvent exposure and local contact change.\n\nModel \\(T_m\\) as the primary response and activity as a separate response or constraint. Include replicate-derived measurement noise. With only one round of data, avoid a high-capacity model and compare against a simple additive baseline.\n\nGenerate a large candidate pool of new single and double mutants plus combinations of round-one hits. Select **200 variants** by a constrained UCB rule, for example:\n\\[\n\\mathrm{acq}(v)=\\mu_{T_m}(v)+\\beta\\,\\sigma_{T_m}(v),\n\\]\nsubject to predicted activity remaining above the minimum and passing basic structural checks. Set \\(\\beta\\) to favor exploration early in the round; allocate roughly 70% of the batch to high-UCB candidates and 30% to diverse, uncertain candidates. Use ESM-2 and Rosetta as plausibility filters and tie-breakers, not as substitutes for measured outcomes. Screen all 200 identically.\n\n## Round 3: combine validated hits and test epistasis\n\nRefit the GP using all round-one and round-two data. Prioritize combinations of mutations that individually improved \\(T_m\\) and retained activity, while avoiding combinations predicted to clash or destabilize the structure. Include both promising recombinations and new candidates in underexplored regions.\n\nSelect **200 variants** using constrained UCB, with approximately:\n- 100 predicted high-value variants, including combinations of validated beneficial mutations;\n- 60 high-uncertainty variants to test epistasis and broaden coverage;\n- 40 variants near the activity/stability trade-off boundary or as controls.\n\nScreen all 200. Independently re-express and remeasure the best candidates; confirm \\(T_m\\) and activity on the final construct and under the intended process conditions.\n\n## Decision rule\n\nAdvance only variants that pass the activity floor and show reproducible measured \\(T_m\\) improvement. Select the final lead by measured \\(T_m\\) among activity-qualified variants—not by GP prediction, ESM-2 score, or Rosetta score alone. If no variant reaches \\(85^\\circ\\text{C}\\), retain the best confirmed lead and use the resulting data to plan further rounds rather than claiming the target was achieved."
+          }
+        ]
+      }
+    ]
+  }
+}

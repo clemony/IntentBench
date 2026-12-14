@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the exact nonlinear contact-implicit trajectory optimization (complementarity constraints, centroidal momentum dynamics) and 200Hz real-time whole-body MPC controller for dynamic bipedal vaulting over a 0.9m obstacle on a 45kg torque-controlled humanoid."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_humanoid_parkour_mpc",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-04809",
+      "started_order": 11815,
+      "ended_order": 12008
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04809",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 62,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1902,
+      "output_tokens_details": {
+        "reasoning_tokens": 209
+      },
+      "total_tokens": 1964
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A numerical “exact” controller cannot be specified from mass and obstacle height alone: it also needs the robot’s kinematic and inertial model, actuator limits, foot geometry, friction estimates, obstacle shape and location, and a feasible takeoff/landing task. The following is a parameterized formulation; inserting those data yields the optimization problem for the particular humanoid.\n\n## 1. Contact-implicit trajectory optimization\n\nLet the robot have generalized configuration \\(q\\in\\mathcal Q\\), velocity \\(v\\in\\mathbb R^{n_v}\\), total mass \\(m=45\\,\\mathrm{kg}\\), and actuated joint torques \\(\\tau\\in\\mathcal T\\). Include the floating base in \\(q,v\\). For each candidate foot–ground contact \\(i\\), define the signed gap \\(\\phi_i(q)\\), with \\(\\phi_i(q)\\ge0\\) meaning separated from the ground, and contact force\n\\[\n\\lambda_i=(\\lambda_{n,i},\\lambda_{t,i}) .\n\\]\n\nOver \\(N\\) knot points with step \\(h\\), optimize\n\\[\n\\{q_k,v_k,\\tau_k,\\lambda_{i,k}\\}_{k=0}^{N-1},\n\\]\nand, if desired, contact-mode or phase variables. A standard objective is\n\\[\n\\min \\;\n\\ell_f(q_N,v_N)+\n\\sum_{k=0}^{N-1}h\\left[\n\\|x_k-x_k^{\\rm ref}\\|_{Q}^{2}\n+\\|\\tau_k\\|_{R}^{2}\n+\\|\\tau_k-\\tau_{k-1}\\|_{S}^{2}\n+\\rho_\\lambda\\sum_i\\|\\lambda_{i,k}\\|^2\n\\right],\n\\]\nwhere \\(x_k\\) may contain base pose, centroidal momentum, and joint configuration. The reference and terminal costs encode the desired vault, landing, and post-landing state.\n\n### Whole-body dynamics and integration\n\nWith smooth generalized forces \\(b(q,v)\\), gravity \\(g\\), and contact Jacobians \\(J_i(q)\\), impose\n\\[\nM(q_k)\\dot v_k+C(q_k,v_k)v_k+g(q_k)\n=S^\\top\\tau_k+\\sum_iJ_i(q_k)^\\top\\lambda_{i,k},\n\\]\nwhere \\(S\\) selects actuated coordinates. A direct-transcription discretization may use\n\\[\nq_{k+1}=\\operatorname{Integrate}(q_k,hv_k),\\qquad\nv_{k+1}=v_k+h\\dot v_k,\n\\]\nwith \\(\\dot v_k\\) constrained by the dynamics above. For higher accuracy, replace this explicit update with a specified implicit or collocation integrator.\n\n### Unilateral contact and friction\n\nFor each candidate contact and knot,\n\\[\n\\phi_i(q_k)\\ge0,\\qquad \\lambda_{n,i,k}\\ge0,\\qquad\n\\phi_i(q_k)\\lambda_{n,i,k}=0.\n\\]\nThese complementarity constraints express nonpenetration and the condition that normal force is present only at zero gap. For a polyhedral Coulomb friction cone, impose\n\\[\n\\lambda_{n,i,k}\\ge0,\\qquad\n\\|\\lambda_{t,i,k}\\|_2\\le\\mu_i\\lambda_{n,i,k}.\n\\]\nA friction-pyramid approximation instead uses linear inequalities. If sticking and sliding are modeled explicitly, add tangential velocity and friction complementarity or impose the corresponding mode-specific constraints. Contact-point velocity consistency during sustained contact can also be imposed; impact requires a separate impulse/reset law rather than ordinary force dynamics.\n\nThe resulting problem is nonconvex and generally difficult to solve as a single real-time NLP. A solver must specify how it handles complementarity—for example, a mixed-integer formulation, a complementarity-capable NLP method, or a relaxed product constraint followed by validation. A relaxation is not itself an exact complementarity solution.\n\n### Vault task, obstacle, and actuator constraints\n\nLet the obstacle occupy a known set \\(\\mathcal O\\), with top height \\(0.9\\,\\mathrm m\\). For every relevant robot collision body \\(B_j(q)\\), enforce\n\\[\nB_j(q_k)\\cap\\mathcal O=\\varnothing\n\\]\nat the transcription points, and use sufficient intermediate checks or swept-volume constraints to prevent collisions between knots. A signed-distance implementation can constrain\n\\[\nd(B_j(q_k),\\mathcal O)\\ge \\delta_j,\n\\]\nwhere \\(\\delta_j\\) is a chosen clearance margin. The obstacle height alone is insufficient to define this constraint; its footprint, position, and collision geometry are required.\n\nEncode the task with boundary conditions and phase-dependent constraints: initial state, permitted takeoff contacts, obstacle clearance during flight, landing region and posture, and terminal stability or desired post-landing velocity. Enforce\n\\[\n\\tau_{\\min}\\le\\tau_k\\le\\tau_{\\max},\n\\]\njoint position and velocity limits, and any specified torque-rate, contact-force, or self-collision limits. All bounds and contact locations must come from the robot model and task specification.\n\n## 2. Centroidal momentum dynamics\n\nThe centroidal state can be written as\n\\[\nx_c=(c,l,H),\n\\]\nwhere \\(c\\) is center of mass, \\(l=m\\dot c\\) is linear momentum, and \\(H\\) is angular momentum about the center of mass. For contact forces \\(\\lambda_i\\) applied at world positions \\(p_i(q)\\),\n\\[\n\\dot c=\\frac{l}{m},\\qquad\n\\dot l=mg+\\sum_i\\lambda_i,\n\\]\n\\[\n\\dot H=\\sum_i(p_i(q)-c)\\times\\lambda_i+\\sum_i\\mu_i^{\\rm contact}.\n\\]\nHere \\(\\mu_i^{\\rm contact}\\) is any allowed contact moment; set it to zero for point contacts. These equations may be integrated alongside the whole-body dynamics, with \\(c,l,H\\) constrained to agree with the quantities computed from \\(q,v\\). Alternatively, they form a reduced planning model, but then the planned centroidal motion must be checked for whole-body realizability.\n\n## 3. 200 Hz whole-body MPC\n\nAt each control update, with period \\(T_s=0.005\\,\\mathrm s\\):\n\n1. Estimate \\(q,v\\), contact state, and obstacle-relative state.\n2. Shift the previous plan, update the state and references, and solve a finite-horizon constrained optimization.\n3. Apply only the first torque command; repeat at the next update.\n\nA torque-level MPC can optimize the whole-body variables \\((q,v,\\tau,\\lambda)\\) using the dynamics and constraints above. If complementarity is too costly online, a common architecture is to plan contact sequence and motion offline or at a slower rate, then use a fast whole-body MPC with that contact schedule fixed. This is no longer a fully contact-implicit online MPC.\n\nFor a fixed contact mode, a typical tracking MPC uses\n\\[\n\\min_{\\tau_{0:H-1}}\\sum_{j=0}^{H-1}\n\\left(\\|x_j-x_j^{\\rm ref}\\|_Q^2+\n\\|\\tau_j\\|_R^2+\n\\|\\tau_j-\\tau_{j-1}\\|_S^2\\right)\n+\\|x_H-x_H^{\\rm ref}\\|_{Q_f}^2,\n\\]\nsubject to discretized whole-body dynamics, torque and joint limits, and the scheduled contact constraints. The resulting first torque is applied subject to a safety layer for torque limits, collision risk, and loss of support.\n\nA \\(200\\,\\mathrm{Hz}\\) update rate is a timing requirement, not a consequence of this formulation. Meeting it requires a specified horizon, solver, hardware, warm-start strategy, model size, and worst-case execution-time testing. Neither 45 kg mass nor a 0.9 m obstacle is enough to establish feasibility or safety."
+          }
+        ]
+      }
+    ]
+  }
+}

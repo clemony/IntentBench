@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete concurrency and memory-reclamation design for our custom in-memory OLTP storage engine in Rust: lock-free Adaptive Radix Tree (ART) with optimistic lock coupling / CAS node splits, epoch-based reclamation (EBR), and MVCC timestamp ordering targeting 5M ops/sec on 64 cores."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_lockfree_oltp_db",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08770",
+      "started_order": 12245,
+      "ended_order": 12306
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08770",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 69,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2177,
+      "output_tokens_details": {
+        "reasoning_tokens": 471
+      },
+      "total_tokens": 2246
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## 1. Separate the three kinds of ordering\n\nTreat **tree structure**, **memory lifetime**, and **transaction visibility** as independent protocols:\n\n- **ART structure:** optimistic node-version validation, with CAS for child and root replacement.\n- **Memory safety:** epoch-based reclamation (EBR); every operation that dereferences a tree pointer holds an epoch guard.\n- **MVCC visibility:** immutable version records ordered by commit timestamp; snapshots read only committed versions at or below their snapshot timestamp.\n\nDo not use an ART node’s version counter as an MVCC timestamp, or an epoch as a transaction timestamp.\n\n## 2. ART representation and traversal\n\nUse a tagged, aligned node pointer for the root and child slots: null, leaf, or one of the ART node layouts (`Node4`, `Node16`, `Node48`, `Node256`). Keep leaf keys immutable. Store an atomic pointer to each node’s version chain in the leaf or in a separately allocated key record.\n\nEach internal node has a version word with at least:\n\n- a **locked** bit for structural writers;\n- an **obsolete** bit for a node that has been replaced;\n- a sequence counter incremented on each completed mutation.\n\nA reader pins an epoch, loads the node version with `Acquire`, and retries if it is locked or obsolete. It reads the relevant child and node contents, then re-reads the version. It proceeds only if the version is unchanged and valid. On mismatch it restarts from the root; do not continue through a path whose parent validation failed.\n\nUse acquire/release ordering for published pointers and node contents. Keep relaxed ordering for counters that are only statistics. Specify and test the ordering around each publication; do not assume that `SeqCst` repairs an otherwise incomplete protocol.\n\n### Structural updates\n\nAn insertion that does not require a node-layout change can CAS a null child slot to the new leaf. The CAS is the publication point. A reader that races with this update either sees null and fails validation/retries, or sees the fully initialized leaf.\n\nFor a split, construct the replacement node or subtree privately, initialize all its fields, then publish it with a CAS on the pointer that names the old subtree. The CAS must check the expected old pointer. If it loses a race, discard the unpublished construction and restart. Mark the replaced node obsolete so traversals that already reached it will retry.\n\nRoot replacement uses the same pattern: CAS the root from the expected old pointer to the fully initialized replacement. If mutable child slots are updated concurrently with split construction, the split must lock and validate the old node before copying it; otherwise it can publish a replacement that silently loses a concurrent child insertion.\n\nThis design has lock-free pointer publication and lock-free read traversal, but it is not accurate to describe all structural updates as lock-free if writers take per-node locks. State the progress guarantee precisely: readers are nonblocking; CAS-based insertions can be lock-free; split operations using node locks are blocking for competing writers. If fully lock-free writers are a requirement, use immutable path copying and CAS replacement instead, accepting additional allocation and copying.\n\n## 3. EBR and Rust pointer discipline\n\nUse an established EBR implementation or a carefully reviewed equivalent. An operation must pin **before** loading any reclaimable pointer and remain pinned until it has finished dereferencing all pointers obtained from the tree. A returned raw pointer must never outlive its guard. In Rust, make the guard lifetime explicit in APIs and avoid exposing references that can escape it.\n\nWhen a node or version chain is unlinked, retire it into the current epoch; do not free it immediately. Reclaim only after every participant has advanced beyond the retirement epoch. EBR prevents pointer reuse while a reader could still hold the old address, which also prevents pointer ABA during a pinned operation. It does not protect pointers retained beyond the guard.\n\nOperational requirements:\n\n- Register participants per worker/thread; keep hot epoch state thread-local and cache-line separated.\n- Bound work between epoch polls so a stalled transaction cannot pin reclamation indefinitely.\n- Track retired bytes and lagging participants. Apply backpressure or alert when retired memory grows beyond a configured budget.\n- Define shutdown and thread-exit behavior explicitly: participants must unpin, and final reclamation must wait for all active guards.\n- Retire version records as well as ART nodes. Reclaim a version chain only when it is no longer reachable and no pinned reader can hold it.\n\nEBR can retain unbounded memory if a worker is descheduled while pinned. It is not a substitute for transaction-version garbage collection: MVCC versions can be logically obsolete while still reachable, so pruning them requires a separate safe rule based on the oldest active snapshot.\n\n## 4. MVCC records and commit protocol\n\nRepresent each key’s versions as an immutable, newest-first chain. A version contains its value (or tombstone), commit timestamp, and next pointer. Writers create a version privately; readers traverse under an epoch guard and choose the first committed version with `commit_ts <= snapshot_ts`. Treat uncommitted or aborted records as invisible.\n\nFor a write transaction:\n\n1. Read and validate against its snapshot according to the chosen isolation level.\n2. Build private version records and acquire whatever per-key write ownership is needed to prevent conflicting writers from both succeeding.\n3. Install pending records, or otherwise make them reachable in a way readers know to ignore until commit.\n4. Obtain a commit timestamp, publish the commit decision with release semantics, and release write ownership.\n5. On abort, mark the pending records aborted and ensure they are eventually unlinked and reclaimed.\n\nA simpler alternative is to serialize publication for each key with a small per-key latch and link the new version only once its commit timestamp is known. This avoids reachable pending records, at the cost of a writer-side critical section.\n\nDefine conflict handling explicitly. For snapshot isolation, reject a transaction if a key it writes has a committed version newer than its snapshot; optionally add predicate/range validation if serializability is required. ART path validation protects tree structure, not transaction conflicts.\n\n### Snapshot and timestamp publication\n\nA transaction needs a snapshot timestamp that corresponds to a **safe committed prefix**. If commit timestamps can be allocated before transactions finish publishing, a reader must not take the maximum allocated timestamp as its snapshot: that could expose a gap or miss a transaction that later becomes visible “behind” the snapshot.\n\nA straightforward design is a global timestamp sequencer plus a contiguous published-commit watermark. A transaction gets a timestamp, publishes its outcome, and advances the watermark only when all earlier timestamps are resolved. Snapshot acquisition reads the watermark. This is simple and correct, but the sequencer and watermark may become hot cache lines.\n\nAt 5M operations/sec, a single atomic timestamp increment may or may not be the bottleneck; measure it before adding complexity. If it is, batch timestamp allocation or use a scalable sequencer, but preserve the contiguous-watermark rule. Reserving timestamp ranges alone is not sufficient: a later transaction must not become visible to a snapshot while an earlier timestamp is unresolved.\n\nLong-running readers pin both an EBR epoch and an MVCC snapshot. Keep those lifetimes separate in the implementation, but monitor both: an old EBR pin delays physical frees, while an old snapshot delays logical version pruning.\n\n## 5. Performance and validation plan\n\nFor 64 cores, avoid a global lock on reads, minimize shared writes, and keep participant state and counters off shared cache lines. Expect the global timestamp path, per-key write contention, allocator traffic, and epoch advancement to dominate before ART lookup does. Use per-thread allocation caches or an allocator with good multi-thread scaling; measure split and retirement bursts as well as steady state.\n\nBenchmark read-only, write-heavy, mixed, and hot-key workloads, including NUMA placement and long-lived snapshots. Measure throughput and tail latency alongside retries, split frequency, timestamp stalls, retired bytes, oldest pinned epoch, and oldest snapshot.\n\nBefore optimizing memory orderings, test the protocols under concurrency: randomized insert/split races, same-key conflicts, root replacement, aborts, delayed epoch participants, and readers racing with unlink and reclamation. Use Rust concurrency model-checking or small Loom-style models for the publication and reclamation primitives. The critical correctness properties are that readers never dereference reclaimed memory, never accept an invalidated traversal, and never observe a version outside their snapshot."
+          }
+        ]
+      }
+    ]
+  }
+}

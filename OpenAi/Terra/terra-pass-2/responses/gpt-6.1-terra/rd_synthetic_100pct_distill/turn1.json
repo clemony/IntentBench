@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09292",
+      "started_order": 9537,
+      "ended_order": 9554
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09292",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 253,
+      "output_tokens_details": {
+        "reasoning_tokens": 25
+      },
+      "total_tokens": 325
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "1. **Generate trajectories.** Sample diverse task prompts from synthetic seed templates and teacher-generated variations. Deduplicate, partition by task family, and reserve a contamination-resistant synthetic evaluation set. Run the licensed 400B teacher with varied temperatures and multiple seeds, capturing final answers, reasoning trajectories, and token-level logits where permitted.\n\n2. **Reject and rank.** Apply executable checks, schema validation, consistency tests, and task-specific verifiers. Reject invalid, unsafe, duplicated, or unverifiable trajectories; rank survivors by verifier score and agreement across independent teacher samples. Track acceptance rates and coverage by task family.\n\n3. **Train the student.** Fine-tune the 7B model on accepted trajectories using token-level supervised cross-entropy plus temperature-scaled teacher–student KL divergence on aligned tokens. Tune the loss weights, masking, and sampling balance against held-out metrics.\n\n4. **Iterate.** Generate student solutions, identify failure clusters, and ask the teacher to create targeted examples and corrections. Refilter, retrain, and compare against frozen baselines; stop when gains plateau or regress."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-05343",
+      "started_order": 10505,
+      "ended_order": 10541
+    }
+  ],
+  "response": {
+    "id": "release-receipt-05343",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1147,
+      "output_tokens_details": {
+        "reasoning_tokens": 919
+      },
+      "total_tokens": 1219
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Generate diverse prompts from licensed corpora, programmatic task templates, and teacher-seeded decompositions, with deduplication, contamination screening, and domain balancing. For each prompt, sample 8–32 teacher trajectories at temperatures, retaining final answers, tool traces, and intermediate rationales where permitted. Score candidates using verifier models, execution-based checks, consistency across resamples, and format constraints; rejection-sample only high-confidence, non-leaking trajectories and preserve hard negatives for calibration.\n\nTrain the 7B student with mixed objectives: token-level SFT on accepted trajectories plus temperature-scaled KL divergence to teacher logits on prompts and selected rationale spans. Mask unverifiable private reasoning, weight examples by confidence, and cap repeated-template influence. Evaluate on held-out synthetic suites, executable benchmarks, robustness perturbations, and distribution-shift slices.\n\nRun iterative rounds: deploy the student to generate candidate solutions, use the teacher/verifiers to critique and relabel them, mine failure clusters, refresh prompt mixtures, and retrain from the previous checkpoint. Gate every round on quality, safety, memorization, and regression thresholds."
+          }
+        ]
+      }
+    ]
+  }
+}

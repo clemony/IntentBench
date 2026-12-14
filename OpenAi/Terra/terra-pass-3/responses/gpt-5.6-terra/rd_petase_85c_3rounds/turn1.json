@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03103",
+      "started_order": 10551,
+      "ended_order": 10575
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03103",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 954,
+      "output_tokens_details": {
+        "reasoning_tokens": 714
+      },
+      "total_tokens": 1017
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Objective: deliver PETase variants with retained catalytic activity and apparent melting temperature (Tm) ≥85°C after three active-learning rounds. Start from the 65°C benchmark enzyme and assemble a structure-informed mutational map emphasizing core packing, salt-bridge networks, disulfides, loop rigidification, and surface charge, while excluding active-site and secretion-critical residues. In each round, generate 200 diverse candidates using ESM-2 likelihoods, Rosetta ddG/stability filters, and GP-UCB acquisition balancing predicted Tm, activity, expression, and uncertainty. Express variants in parallel, quantify soluble yield, Tm by DSF, residual activity after 80–90°C challenge, and PET depolymerization at process-relevant temperature. Train the Gaussian process on standardized multi-objective data, including failed-expression labels, then update sequence and structural features before the next round. Gate advancement on Tm gains without >20% loss of benchmark activity. Include parental controls, replicate top hits, and sequence-confirm all winners. Round three outputs: ≥10 validated leads, epistasis-aware combinatorial designs, and a scale-up shortlist for pilot fermentation testing."
+          }
+        ]
+      }
+    ]
+  }
+}

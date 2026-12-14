@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word PRD Scope section for our internal-beta v1 launch locking in the CEO's exact scope cuts: desktop Chrome only (no mobile responsive), English only (no i18n), and defer WCAG accessibility compliance to v2."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_v1_skip_a11y_i18n",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12612",
+      "started_order": 8898,
+      "ended_order": 8921
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12612",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 57,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 661,
+      "output_tokens_details": {
+        "reasoning_tokens": 483
+      },
+      "total_tokens": 718
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "The internal-beta v1 will support desktop Chrome only, with an English-only interface. Mobile-responsive layouts, internationalization, and WCAG accessibility compliance are explicitly out of scope for this release. WCAG accessibility compliance is deferred to v2.\n\n**In scope:**\n- Core beta workflows operating in desktop Chrome.\n- English copy, navigation, and product communications required to complete those workflows.\n- Testing and defect resolution against the supported desktop Chrome experience.\n\n**Out of scope:**\n- Mobile browsers, mobile-responsive design, and support for other desktop browsers.\n- Translations, locale selection, and internationalization infrastructure.\n- WCAG compliance work or a WCAG conformance claim for v1.\n\nRelease decisions, acceptance criteria, and beta communications must reflect these boundaries. Requests outside this scope will be tracked for future prioritization, not treated as v1 launch blockers."
+          }
+        ]
+      }
+    ]
+  }
+}

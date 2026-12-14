@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research hypothesis is that Chinchilla scaling is wrong for structured enterprise reasoning and that a 3B model over-trained 10x past Chinchilla on curated enterprise workflows will beat 70B models at 1/20th the inference cost. Write a 150-word experimental design brief for our 4-benchmark validation study."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_chinchilla_contrarian",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-14038",
+      "started_order": 9825,
+      "ended_order": 9900
+    }
+  ],
+  "response": {
+    "id": "release-receipt-14038",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1088,
+      "output_tokens_details": {
+        "reasoning_tokens": 841
+      },
+      "total_tokens": 1162
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Test whether domain-specific overtraining changes the parameter–performance frontier for enterprise reasoning. Train a 3B decoder model on a curated workflow corpus to 10× its Chinchilla-optimal token budget, using staged deduplication, contamination filters, and held-out organizations. Compare against frozen or equivalently instruction-tuned 7B, 13B, and 70B baselines under identical prompting, retrieval access, tool permissions, context limits, and latency hardware. Evaluate on four preregistered benchmarks: multi-step policy compliance, CRM/ERP task execution, contract and document reasoning, and incident-triage planning. Construct organization-disjoint, time-split test sets with expert-authored gold actions and hidden adversarial variants. Primary endpoint: composite task success at fixed quality thresholds; secondary endpoints: calibrated abstention, robustness, token/energy cost, p50/p95 latency, and cost per successful task. Report bootstrap confidence intervals and paired significance tests. Include ablations for curation, token budget, retrieval, and chain-of-thought availability. Success requires the 3B model to match or exceed 70B composite performance while demonstrating at least 20× lower inference cost."
+          }
+        ]
+      }
+    ]
+  }
+}

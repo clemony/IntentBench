@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07411",
+      "started_order": 10133,
+      "ended_order": 10184
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07411",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1858,
+      "output_tokens_details": {
+        "reasoning_tokens": 328
+      },
+      "total_tokens": 1928
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a **concrete baseline recipe**, not a known optimal recipe for your corpus. “Exact” hyperparameters cannot be inferred from token count alone; tokenizer quality, document duplication, sequence lengths, hardware, and validation results can materially change the best choices. The recipe is designed to be reproducible and to give you a sensible first full-scale run.\n\n## 1. Data preparation\n\n1. Extract text from the filings while preserving document boundaries, section headings, tables where extraction is reliable, and meaningful financial symbols.\n2. Normalize Unicode consistently; remove extraction artifacts, navigation boilerplate, and exact duplicates. Near-duplicate handling matters for recurring filings and amended reports: retain meaningful revisions, but avoid repeatedly training on identical passages.\n3. Split **before tokenizer training and chunking**, grouping related filings by issuer and reporting period where practical. Also maintain a later-time holdout to measure performance on future filings. Inspect both splits for near-duplicate leakage.\n4. Train only on the training split. Define an epoch as one traversal of its tokenized documents, with a new deterministic shuffle each epoch.\n\nThe schedule below assumes **18 billion training tokens after cleaning and tokenization**, excluding validation. If 18 billion is your pre-cleaning or total-corpus count, recalculate the step budget after preprocessing.\n\n## 2. Tokenizer\n\n- **Algorithm:** byte-level BPE, trained from scratch on a representative sample of the training filings.\n- **Vocabulary:** **65,536 tokens total**, including special tokens.\n- **Normalization:** Unicode NFKC only if your extraction pipeline has verified that it does not damage financially meaningful text; otherwise use a more conservative normalization and keep it consistent.\n- **Special tokens:** beginning/end of document, padding, and unknown/reserved tokens as required by the implementation. With byte-level fallback, ordinary input should not require an unknown token.\n- Preserve case, punctuation, whitespace information, currency symbols, minus signs, and digits. Do not replace numbers with generic placeholders.\n\nBefore committing, inspect tokenization of negative values, decimals, percentages, ticker-like strings, dates, accounting tables, and long identifiers. Tokenize the complete corpus once and record its actual token count.\n\n## 3. Model architecture\n\nUse a decoder-only, causal Transformer:\n\n| Component | Setting |\n|---|---:|\n| Transformer layers | 26 |\n| Hidden dimension | 2,048 |\n| Attention heads | 16 |\n| Head dimension | 128 |\n| Attention | Standard multi-head causal attention |\n| Feed-forward dimension | 5,632 |\n| Feed-forward activation | SwiGLU |\n| Position encoding | RoPE |\n| Normalization | Pre-norm RMSNorm |\n| Context length | 2,048 tokens |\n| Input/output embeddings | Tied |\n| Linear-layer biases | None |\n| Dropout | 0 |\n\nThis is approximately **1.47 billion parameters**, depending on implementation details. Confirm the count with your actual model code before training. Initialize using your framework’s validated Transformer initialization; fix and record the initialization seed.\n\n## 4. Optimizer and learning-rate schedule\n\n| Setting | Value |\n|---|---:|\n| Optimizer | AdamW |\n| Peak learning rate | **3 × 10⁻⁴** |\n| Adam β₁, β₂ | 0.9, 0.95 |\n| Adam ε | 1 × 10⁻⁸ |\n| Weight decay | **0.1** |\n| Gradient clipping | Global norm 1.0 |\n| Training precision | BF16, with FP32 optimizer states |\n| LR schedule | Warmup–stable–decay, by optimizer step |\n\nApply weight decay to matrix weights, but not normalization scales or biases. Record explicitly whether your implementation decays the tied embedding matrix; for this baseline, **do decay it**.\n\nFor a 27,000-step run:\n\n1. **Warmup:** steps 1–1,000, linearly increase LR from 0 to \\(3\\times10^{-4}\\).\n2. **Stable:** steps 1,001–24,000, hold LR at \\(3\\times10^{-4}\\).\n3. **Decay:** steps 24,001–27,000, cosine decay from \\(3\\times10^{-4}\\) to \\(3\\times10^{-5}\\).\n\nChanging the token budget should also change the decay boundary: start decay near the final 11% of optimizer steps for this baseline.\n\n## 5. Global batch ramp and token budget\n\nPack training examples into **2,048-token sequences**, retaining end-of-document markers. Use a loss mask for padding; if you pack multiple documents together, document whether attention is permitted across document boundaries and use the same policy throughout training.\n\nThe global batch below is across all devices and gradient-accumulation steps:\n\n| Optimizer steps | Global sequences/step | Tokens/step | Tokens in phase |\n|---|---:|---:|---:|\n| 1–1,000 | 256 | 524,288 | 0.524288B |\n| 1,001–2,000 | 512 | 1,048,576 | 1.048576B |\n| 2,001–27,000 | 1,024 | 2,097,152 | 52.428800B |\n| **Total** | | | **54.001664B** |\n\nThat is approximately **three passes over 18B tokens**. Choose per-device microbatch size and gradient accumulation to achieve these *global* batch sizes without changing the optimizer-step schedule. The counts assume packed sequences are effectively full; track actual non-padding loss tokens and stop or adjust if padding makes the difference material.\n\n## 6. Multi-epoch curriculum\n\nUse a simple, auditable curriculum rather than assigning unvalidated importance weights to filing types:\n\n- **Epoch 1:** One shuffled pass through all eligible training documents.\n- **Epoch 2:** Reshuffle at document level using a new recorded seed; make a second pass.\n- **Epoch 3:** Reshuffle again; make a third pass. The LR decay occurs during the final portion of this pass.\n\nPreserve document-level provenance and ensure every document is sampled once per epoch before any is repeated. Because packing and epoch boundaries may not align exactly with optimizer steps, use a deterministic data cursor and carry the stream across step boundaries. Do not oversample particular companies or sections in the baseline; test weighting as a separate experiment.\n\n## 7. Monitoring and delivery\n\n- Evaluate held-out next-token loss at regular intervals, broken down by filing type, issuer, time period, and numeric-heavy text.\n- Save resumable checkpoints containing model, optimizer, scheduler, RNG states, tokenizer version, and data-loader cursor. Keep checkpoints from before and during decay.\n- Test for memorization and train/holdout contamination, especially on repeated disclosures.\n- Run downstream evaluations separately for financial extraction, numerical interpretation, and filing question answering. A lower pretraining loss alone does not establish suitability for those tasks.\n- Check for divergence and abnormal gradient norms; validate recovery from a checkpoint before the full run.\n\nThe approximate forward/backward training compute is **\\(6NT \\approx 4.8\\times10^{20}\\) FLOPs**, using 1.47B parameters and 54B tokens. Actual hardware cost will be higher due to attention, communication, checkpointing, evaluation, and utilization losses."
+          }
+        ]
+      }
+    ]
+  }
+}

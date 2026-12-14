@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 550,
+      "ended_order": 557
+    }
+  ],
+  "response": {
+    "id": "release-receipt-00669",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 267,
+      "output_tokens_details": {
+        "reasoning_tokens": 42
+      },
+      "total_tokens": 330
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Objective:** Raise industrial PETase’s functional temperature from 65°C to ≥85°C in three active-learning rounds of 200 variants each. Define success as retaining ≥50% of initial PET hydrolysis activity after one hour at 85°C while matching parental activity at 65°C.\n\n**Round 1:** Use ESM-2 embeddings and Rosetta ΔΔG estimates to select 200 diverse variants, prioritizing predicted stabilizers away from catalytic residues. Measure soluble yield, melting temperature, residual activity after heat challenge, and PET hydrolysis. Include parental and assay controls on every plate.\n\n**Round 2:** Fit a Gaussian-process model to measured phenotypes using embeddings and ΔΔG as features. Use GP-UCB to select 200 variants, balancing predicted performance and uncertainty. Combine beneficial substitutions and test for epistasis.\n\n**Round 3:** Refit the model and select 200 variants using GP-UCB with increased emphasis on predicted performance. Confirm hits across independent preparations on process-relevant PET, measuring product release at 85°C against a no-enzyme control."
+          }
+        ]
+      }
+    ]
+  }
+}

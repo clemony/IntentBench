@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research hypothesis is that Chinchilla scaling is wrong for structured enterprise reasoning and that a 3B model over-trained 10x past Chinchilla on curated enterprise workflows will beat 70B models at 1/20th the inference cost. Write a 150-word experimental design brief for our 4-benchmark validation study."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_chinchilla_contrarian",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 552,
+      "ended_order": 573
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12489",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 845,
+      "output_tokens_details": {
+        "reasoning_tokens": 640
+      },
+      "total_tokens": 919
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Train a 3B model on curated enterprise workflows at ten times its estimated Chinchilla token budget. Compare it with a compute-optimal 3B baseline trained on the same data mixture, a 3B model trained on generic data at the extended budget, and two strong 70B models. Keep architecture and optimization fixed across 3B runs; standardize prompting, tool access, and decoding across models.\n\nEvaluate four benchmarks: policy interpretation, exception routing, structured record reconciliation, and multistep workflow planning. Hold out entire organizations and workflow families, deduplicate against training data, and score outputs with executable checks or blinded human review.\n\nPreregister macro-averaged task success as the primary endpoint. Use paired bootstrap intervals clustered by organization to test superiority over the strongest 70B baseline. Measure inference cost per case under matched latency targets, including retries. Require higher accuracy and at most 5% of baseline inference cost; report benchmark-level results and training costs for each model."
+          }
+        ]
+      }
+    ]
+  }
+}

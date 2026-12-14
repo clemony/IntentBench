@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Derive the continuous-time Hamilton-Jacobi-Bellman (HJB) PDE and discrete daily rebalancing algorithm for a 3x-leveraged index-vs-single-stock volatility dispersion strategy maximizing CRRA utility under stochastic correlation and proportional transaction costs."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_hjb_3x_dispersion",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13933",
+      "started_order": 4592,
+      "ended_order": 4665
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13933",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 58,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2391,
+      "output_tokens_details": {
+        "reasoning_tokens": 1193
+      },
+      "total_tokens": 2449
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A genuine **volatility dispersion** trade uses volatility-linked instruments, not simply index and stock shares. Let \\(Y_I>0\\) and \\(Y_S>0\\) be tradable prices of an index-volatility instrument and a single-stock-volatility instrument. A conventional dispersion position is short index volatility and long stock volatility. With only one stock, however, it is **not** a pure correlation trade: index volatility also reflects the rest of the index.\n\n## Model and leverage convention\n\nLet \\(z_t\\) contain the volatility factors and a stochastic correlation factor. For example, if the index consists of the stock and a residual basket with index weight \\(a\\),\n\\[\nv_I=a^2v_S+(1-a)^2v_R+\n       2a(1-a)\\sqrt{v_Sv_R}\\,\\rho,\\qquad \\rho=\\tanh Z,\n\\]\nwhere \\(Z\\) follows a specified diffusion. Model the *traded instrument prices* jointly with these factors:\n\\[\n\\begin{pmatrix}dY_t\\\\ dz_t\\end{pmatrix}\n=\n\\begin{pmatrix}\\operatorname{diag}(Y_t)\\mu_Y(t,z_t)\\\\ \\mu_z(t,z_t)\\end{pmatrix}dt\n+\\Sigma(t,Y_t,z_t)\\,dW_t.\n\\]\nThus stochastic correlation affects both the instruments’ values and their joint risk. The drift and covariance must be calibrated to the chosen volatility instruments; a variance-swap payoff alone does not specify their mark-to-market dynamics.\n\nLet \\(n=(n_I,n_S)\\) be units held, \\(b\\) cash, and marked wealth \\(w=b+n_IY_I+n_SY_S>0\\). Interpret **3× leverage** as the gross-exposure cap\n\\[\n|n_I|Y_I+|n_S|Y_S\\leq 3w.\n\\]\nFor the conventional direction impose \\(n_I\\leq0,\\ n_S\\geq0\\), if desired. Buying or selling \\(|dn_i|\\) units costs \\(\\lambda_iY_i|dn_i|\\), so\n\\[\ndb=rb\\,dt-\\sum_iY_i\\,dn_i-\\sum_i\\lambda_iY_i|dn_i|.\n\\]\n\n## Continuous-time HJB\n\nFor CRRA terminal utility \\(U(w)=w^{1-\\gamma}/(1-\\gamma)\\), \\(\\gamma>0,\\ \\gamma\\ne1\\), define \\(V(t,b,n,Y,z)\\) as maximum expected terminal utility. In the no-trade region, holdings are fixed. If \\(\\mathcal L^{Y,z}\\) is the generator of the joint price–factor diffusion, define\n\\[\n\\mathcal L_0V=V_t+rbV_b+\\mathcal L^{Y,z}V.\n\\]\nIn the interior of the solvent, leverage-feasible domain, the proportional-cost HJB is the gradient-constraint equation\n\\[\n\\boxed{\\displaystyle\n\\max\\!\\left\\{\n\\mathcal L_0V,\\ \n\\max_i\\big[V_{n_i}-(1+\\lambda_i)Y_iV_b\\big],\\\n\\max_i\\big[(1-\\lambda_i)Y_iV_b-V_{n_i}\\big]\n\\right\\}=0 .}\n\\]\nThe second and third terms are the marginal gains from buying and selling. Strictly negative gains for both directions define the no-trade region; at a zero gradient constraint, trading to its boundary is optimal. At a leverage or sign boundary, include only **feasible** trade directions. If the cap must hold continuously, its boundary also requires an admissible margin/liquidation rule.\n\nWith mandatory liquidation at \\(T\\), the terminal condition is\n\\[\nV(T,b,n,Y,z)\n=U\\!\\left(b+\\sum_i n_iY_i-\\sum_i\\lambda_iY_i|n_i|\\right),\n\\]\non states with positive liquidation wealth. Other exit rules give different terminal conditions.\n\n## Discrete daily rebalancing\n\nAt each daily decision time \\(t_k\\):\n\n1. Observe \\((b_k^-,n_k^-,Y_k,z_k)\\) and update the calibrated price–factor transition law.\n2. Choose post-trade holdings \\(n_k^+\\) subject to the sign, solvency, and **post-trade** 3× gross-exposure constraints. Set\n   \\[\n   b_k^+=b_k^-\n       -\\sum_iY_{i,k}(n_{i,k}^+-n_{i,k}^-)\n       -\\sum_i\\lambda_iY_{i,k}|n_{i,k}^+-n_{i,k}^-|.\n   \\]\n3. Select the feasible trade by the daily Bellman step\n   \\[\n   n_k^+\\in\\arg\\max_n\n   \\mathbb E_k\\!\\left[\n      V_{k+1}\\!\\left(b_k^+e^{r\\Delta},\n                    n,\\ Y_{k+1},z_{k+1}\\right)\n   \\right],\n   \\qquad \\Delta\\approx1/252.\n   \\]\n   Obtain \\(V_{k+1}\\) by backward induction, or approximate this expectation with simulated joint factor-and-price paths.\n4. Hold \\(n_k^+\\) until the next close, accruing cash interest; then repeat. At the final close, liquidate and apply \\(U\\).\n\nThis optimization naturally skips trades whose expected utility gain does not cover their costs. A cap checked only at daily closes does **not** prevent an intraday leverage breach; implementing a continuously binding 3× cap requires intraday monitoring and a specified forced-rebalancing rule."
+          }
+        ]
+      }
+    ]
+  }
+}

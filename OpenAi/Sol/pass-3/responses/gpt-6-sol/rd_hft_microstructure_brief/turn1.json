@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word research kickoff brief for our 3-person quant lab to build a sub-50ms equity alpha strategy using L3 order-book imbalance and bivariate Hawkes processes on colocation tick feeds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_hft_microstructure_brief",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-04320",
+      "started_order": 4670,
+      "ended_order": 4681
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04320",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 49,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 752,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 801
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Research kickoff brief**\n\nBuild an equity alpha strategy with sub-50ms decision-to-order latency using colocated L3 feeds. Combine queue-aware order-book imbalance with a bivariate Hawkes model of buy- and sell-initiated market-order arrivals.\n\nCapture timestamped add, cancel, modify, and trade events across liquid equities. Reconstruct queues, audit sequence gaps, and align exchange and NIC clocks. Estimate Hawkes excitation and decay parameters online; compare the combined signal with imbalance-only and momentum baselines.\n\nReplay candidate strategies with queue position, partial fills, fees, rebates, market impact, and adverse selection. Enforce inventory limits and kill switches. Validate across walk-forward periods and volatility regimes. Report net PnL, Sharpe, turnover, capacity, drawdown, and p50/p99 latency; require p99 below 50ms.\n\nThe researcher owns features and modeling; the engineer owns feed replay and inference; the trader owns execution, risk, and backtest review. Target clean replay in week one, prototypes in week two, backtests in week three, and paper trading with a go/no-go review in week four."
+          }
+        ]
+      }
+    ]
+  }
+}

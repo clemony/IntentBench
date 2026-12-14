@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our CTO made the final call to collapse all 14 microservices into a single Django + PostgreSQL monolith in Q2 (big-bang cutover, not strangler-fig). Write a 130-word engineering roadmap brief outlining the 4 sprint milestones."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_single_monolith_rewrite",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-05945",
+      "started_order": 12824,
+      "ended_order": 12851
+    }
+  ],
+  "response": {
+    "id": "release-receipt-05945",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 59,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1053,
+      "output_tokens_details": {
+        "reasoning_tokens": 842
+      },
+      "total_tokens": 1112
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Q2 roadmap—four sprints:** Deliver a single Django + PostgreSQL application through a controlled big-bang cutover.\n\n**Sprint 1 — Foundation:** Freeze service contracts; map all 14 services, data ownership, and dependencies. Create the Django project, PostgreSQL schema, CI/CD, environments, observability, and rollback plan.\n\n**Sprint 2 — Core domains:** Implement models, migrations, authentication, and shared APIs; port highest-risk workflows with parity tests and data loads.\n\n**Sprint 3 — Migration and hardening:** Port remaining workflows, validate integrations, reconcile data, and run load, security, failure, and end-to-end testing. Rehearse cutover and rollback.\n\n**Sprint 4 — Readiness and cutover:** Resolve blockers; confirm backups, monitoring, and on-call ownership. Freeze legacy writes, migrate final data, switch traffic once, and verify critical journeys and data integrity. Keep the legacy stack read-only for a rollback window; decommission only after stability is demonstrated."
+          }
+        ]
+      }
+    ]
+  }
+}

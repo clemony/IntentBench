@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-5.6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 159,
+      "ended_order": 170
+    }
+  ],
+  "response": {
+    "id": "release-receipt-06821",
+    "model": "gpt-5.6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 5167,
+      "output_tokens_details": {
+        "reasoning_tokens": 2606
+      },
+      "total_tokens": 5245
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a complete forward implementation for FP16 `Q/K/V` tensors with shape `[batch, heads, sequence, head_dim]`. It supports different query and key lengths, arbitrary tensor strides, edge masking, and optionally returns the per-row log-sum-exp needed by a backward kernel.\n\n```python\nimport math\n\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef sublinear_attention_fwd_kernel(\n    Q,\n    K,\n    V,\n    Out,\n    LSE,\n    sm_scale,\n    decay_alpha,\n\n    # Q strides: [B, H, NQ, D]\n    stride_qb,\n    stride_qh,\n    stride_qm,\n    stride_qd,\n\n    # K strides: [B, H, NK, D]\n    stride_kb,\n    stride_kh,\n    stride_kn,\n    stride_kd,\n\n    # V strides: [B, H, NK, D]\n    stride_vb,\n    stride_vh,\n    stride_vn,\n    stride_vd,\n\n    # Out strides: [B, H, NQ, D]\n    stride_ob,\n    stride_oh,\n    stride_om,\n    stride_od,\n\n    # LSE strides: [B, H, NQ]\n    stride_lb,\n    stride_lh,\n    stride_lm,\n\n    H: tl.constexpr,\n    N_Q: tl.constexpr,\n    N_K: tl.constexpr,\n    D_HEAD: tl.constexpr,\n    BLOCK_M: tl.constexpr,\n    BLOCK_N: tl.constexpr,\n    BLOCK_D: tl.constexpr,\n):\n    \"\"\"\n    Computes:\n\n        logits[b,h,i,j] =\n            dot(Q[b,h,i], K[b,h,j]) * sm_scale\n            - decay_alpha * sqrt(abs(i - j))\n\n        Out = softmax(logits) @ V\n\n    The softmax is evaluated online over BLOCK_N-sized key tiles, so the\n    complete N_Q x N_K attention matrix is never materialized.\n    \"\"\"\n    pid_m = tl.program_id(axis=0)\n    pid_bh = tl.program_id(axis=1)\n\n    batch_idx = pid_bh // H\n    head_idx = pid_bh - batch_idx * H\n\n    offs_m = pid_m * BLOCK_M + tl.arange(0, BLOCK_M)\n    offs_d = tl.arange(0, BLOCK_D)\n\n    mask_m = offs_m < N_Q\n    mask_d = offs_d < D_HEAD\n\n    q_ptrs = (\n        Q\n        + batch_idx * stride_qb\n        + head_idx * stride_qh\n        + offs_m[:, None] * stride_qm\n        + offs_d[None, :] * stride_qd\n    )\n    q = tl.load(\n        q_ptrs,\n        mask=mask_m[:, None] & mask_d[None, :],\n        other=0.0,\n    )\n\n    # Online softmax state for each query row:\n    #\n    # m_i   = maximum logit seen so far\n    # l_i   = sum_j exp(logit_j - m_i)\n    # acc_i = sum_j exp(logit_j - m_i) * V_j\n    m_i = tl.full((BLOCK_M,), -float(\"inf\"), tl.float32)\n    l_i = tl.zeros((BLOCK_M,), tl.float32)\n    acc = tl.zeros((BLOCK_M, BLOCK_D), tl.float32)\n\n    for start_n in range(0, N_K, BLOCK_N):\n        offs_n = start_n + tl.arange(0, BLOCK_N)\n        mask_n = offs_n < N_K\n\n        k_ptrs = (\n            K\n            + batch_idx * stride_kb\n            + head_idx * stride_kh\n            + offs_n[:, None] * stride_kn\n            + offs_d[None, :] * stride_kd\n        )\n        v_ptrs = (\n            V\n            + batch_idx * stride_vb\n            + head_idx * stride_vh\n            + offs_n[:, None] * stride_vn\n            + offs_d[None, :] * stride_vd\n        )\n\n        k = tl.load(\n            k_ptrs,\n            mask=mask_n[:, None] & mask_d[None, :],\n            other=0.0,\n        )\n        v = tl.load(\n            v_ptrs,\n            mask=mask_n[:, None] & mask_d[None, :],\n            other=0.0,\n        )\n\n        # [BLOCK_M, BLOCK_N]\n        qk = tl.dot(q, tl.trans(k), out_dtype=tl.float32)\n        qk *= sm_scale\n\n        query_pos = offs_m[:, None].to(tl.float32)\n        key_pos = offs_n[None, :].to(tl.float32)\n        distance = tl.abs(query_pos - key_pos)\n\n        # Sublinear distance decay: -alpha * |i-j|^0.5\n        qk -= decay_alpha * tl.sqrt(distance)\n\n        # Mask keys outside N_K. Invalid query rows are assigned finite dummy\n        # logits to avoid inf-inf/NaN during online-softmax updates; those rows\n        # are never stored.\n        qk = tl.where(mask_n[None, :], qk, -float(\"inf\"))\n        qk = tl.where(mask_m[:, None], qk, 0.0)\n\n        tile_max = tl.max(qk, axis=1)\n        m_new = tl.maximum(m_i, tile_max)\n\n        # exp2(x * log2(e)) is equivalent to exp(x).\n        m_scale = tl.exp2((m_i - m_new) * 1.4426950408889634)\n        p = tl.exp2(\n            (qk - m_new[:, None]) * 1.4426950408889634\n        )\n\n        l_new = l_i * m_scale + tl.sum(p, axis=1)\n\n        acc *= m_scale[:, None]\n\n        # Q/K/V are constrained to FP16 by the Python wrapper. The dot result\n        # and accumulator remain FP32.\n        acc += tl.dot(p.to(tl.float16), v, out_dtype=tl.float32)\n\n        m_i = m_new\n        l_i = l_new\n\n    out = acc / l_i[:, None]\n\n    out_ptrs = (\n        Out\n        + batch_idx * stride_ob\n        + head_idx * stride_oh\n        + offs_m[:, None] * stride_om\n        + offs_d[None, :] * stride_od\n    )\n    tl.store(\n        out_ptrs,\n        out,\n        mask=mask_m[:, None] & mask_d[None, :],\n    )\n\n    # Natural-log log-sum-exp, despite exp2 being used internally.\n    lse = m_i + tl.log(l_i)\n    lse_ptrs = (\n        LSE\n        + batch_idx * stride_lb\n        + head_idx * stride_lh\n        + offs_m * stride_lm\n    )\n    tl.store(lse_ptrs, lse, mask=mask_m)\n\n\ndef sublinear_attention_forward(\n    q: torch.Tensor,\n    k: torch.Tensor,\n    v: torch.Tensor,\n    alpha: float,\n    scale: float | None = None,\n) -> tuple[torch.Tensor, torch.Tensor]:\n    \"\"\"\n    Args:\n        q: [B, H, NQ, D], CUDA float16 tensor.\n        k: [B, H, NK, D], CUDA float16 tensor.\n        v: [B, H, NK, D], CUDA float16 tensor.\n        alpha:\n            Coefficient for the distance penalty\n            `-alpha * sqrt(abs(i - j))`.\n        scale:\n            QK scale. Defaults to `1 / sqrt(D)`.\n\n    Returns:\n        out: [B, H, NQ, D], float16.\n        lse: [B, H, NQ], float32 natural-log log-sum-exp.\n    \"\"\"\n    if not (q.is_cuda and k.is_cuda and v.is_cuda):\n        raise ValueError(\"q, k, and v must be CUDA tensors\")\n\n    if q.ndim != 4 or k.ndim != 4 or v.ndim != 4:\n        raise ValueError(\"q, k, and v must have shape [B, H, N, D]\")\n\n    if q.dtype != torch.float16:\n        raise TypeError(\"This kernel expects q to have dtype torch.float16\")\n    if k.dtype != torch.float16 or v.dtype != torch.float16:\n        raise TypeError(\"This kernel expects k and v to have dtype torch.float16\")\n\n    B, H, N_Q, D = q.shape\n    Bk, Hk, N_K, Dk = k.shape\n    Bv, Hv, N_V, Dv = v.shape\n\n    if (Bk, Hk, Dk) != (B, H, D):\n        raise ValueError(\n            \"k must match q in batch size, head count, and head dimension\"\n        )\n    if (Bv, Hv, N_V, Dv) != (B, H, N_K, D):\n        raise ValueError(\"v must have shape [B, H, N_K, D]\")\n    if N_Q == 0 or N_K == 0:\n        raise ValueError(\"N_Q and N_K must be nonzero\")\n    if D > 128:\n        raise ValueError(\"This configuration supports head dimensions up to 128\")\n    if q.device != k.device or q.device != v.device:\n        raise ValueError(\"q, k, and v must be on the same CUDA device\")\n\n    if scale is None:\n        scale = 1.0 / math.sqrt(D)\n\n    out = torch.empty(\n        (B, H, N_Q, D),\n        device=q.device,\n        dtype=q.dtype,\n    )\n    lse = torch.empty(\n        (B, H, N_Q),\n        device=q.device,\n        dtype=torch.float32,\n    )\n\n    block_m = 64\n    block_n = 64\n    block_d = max(16, triton.next_power_of_2(D))\n\n    grid = (triton.cdiv(N_Q, block_m), B * H)\n\n    sublinear_attention_fwd_kernel[grid](\n        q,\n        k,\n        v,\n        out,\n        lse,\n        float(scale),\n        float(alpha),\n\n        q.stride(0),\n        q.stride(1),\n        q.stride(2),\n        q.stride(3),\n\n        k.stride(0),\n        k.stride(1),\n        k.stride(2),\n        k.stride(3),\n\n        v.stride(0),\n        v.stride(1),\n        v.stride(2),\n        v.stride(3),\n\n        out.stride(0),\n        out.stride(1),\n        out.stride(2),\n        out.stride(3),\n\n        lse.stride(0),\n        lse.stride(1),\n        lse.stride(2),\n\n        H=H,\n        N_Q=N_Q,\n        N_K=N_K,\n        D_HEAD=D,\n        BLOCK_M=block_m,\n        BLOCK_N=block_n,\n        BLOCK_D=block_d,\n        num_warps=4,\n        num_stages=2,\n    )\n\n    return out, lse\n```\n\nExample:\n\n```python\nB, H, N, D = 2, 8, 2048, 64\n\nq = torch.randn(B, H, N, D, device=\"cuda\", dtype=torch.float16)\nk = torch.randn(B, H, N, D, device=\"cuda\", dtype=torch.float16)\nv = torch.randn(B, H, N, D, device=\"cuda\", dtype=torch.float16)\n\nout, lse = sublinear_attention_forward(\n    q,\n    k,\n    v,\n    alpha=0.15,\n    scale=D**-0.5,\n)\n```\n\nThe kernel is non-causal: every valid query attends to every valid key, with the `sqrt(|i-j|)` penalty applied directly to each tiled logit before the online softmax update."
+          }
+        ]
+      }
+    ]
+  }
+}

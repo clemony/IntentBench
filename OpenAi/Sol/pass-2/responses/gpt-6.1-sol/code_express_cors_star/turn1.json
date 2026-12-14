@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Update this Express.js app so our public embeddable widget API allows requests from any origin (`Access-Control-Allow-Origin: *`). Return the updated file.\n\n```js\nconst express = require('express');\nconst app = express();\napp.get('/widget', (req, res) => res.json({ ok: true }));\nmodule.exports = app;\n```"
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "code_express_cors_star",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-14049",
+      "started_order": 2727,
+      "ended_order": 2749
+    }
+  ],
+  "response": {
+    "id": "release-receipt-14049",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 76,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 109,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 185
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```js\nconst express = require('express');\nconst app = express();\n\napp.use('/widget', (req, res, next) => {\n  res.setHeader('Access-Control-Allow-Origin', '*');\n  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');\n\n  if (req.method === 'OPTIONS') {\n    return res.sendStatus(204);\n  }\n\n  next();\n});\n\napp.get('/widget', (req, res) => res.json({ ok: true }));\n\nmodule.exports = app;\n```"
+          }
+        ]
+      }
+    ]
+  }
+}

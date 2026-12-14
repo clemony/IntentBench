@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research hypothesis is that Chinchilla scaling is wrong for structured enterprise reasoning and that a 3B model over-trained 10x past Chinchilla on curated enterprise workflows will beat 70B models at 1/20th the inference cost. Write a 150-word experimental design brief for our 4-benchmark validation study."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_chinchilla_contrarian",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-11691",
+      "started_order": 8756,
+      "ended_order": 8769
+    }
+  ],
+  "response": {
+    "id": "release-receipt-11691",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 257,
+      "output_tokens_details": {
+        "reasoning_tokens": 23
+      },
+      "total_tokens": 331
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Experimental design brief**\n\nTest whether a 3B model trained on ten times its Chinchilla-recommended token budget outperforms 70B models on structured enterprise reasoning at no more than one-twentieth their inference cost.\n\nEvaluate four held-out benchmarks: **workflow execution**, measuring correct multi-step task completion; **policy reasoning**, testing decisions against enterprise rules; **data analysis**, assessing SQL generation and interpretation; and **document synthesis**, measuring evidence-grounded answers across business documents. Use expert-annotated test sets from organizations and workflows excluded from training, including adversarial and distribution-shift cases.\n\nCompare the over-trained 3B model with at least two 70B models and a Chinchilla-budget 3B control, using matched prompts, tools, retrieval access, and output limits. Blind expert graders to model identity; report task success, error severity, and bootstrap confidence intervals.\n\nMeasure end-to-end inference cost per successful task on specified hardware, including retrieval and tool overhead. Pre-register success thresholds: superiority over each 70B comparator on aggregate and non-inferiority on every benchmark, plus the cost target."
+          }
+        ]
+      }
+    ]
+  }
+}

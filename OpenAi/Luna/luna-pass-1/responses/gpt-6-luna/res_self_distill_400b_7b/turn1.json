@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete 3-stage synthetic self-distillation and iterative rejection-sampling pipeline to transfer multi-step mathematical and coding reasoning from our licensed 400B internal teacher model into a 7B student model using 100% synthetic trajectories. Provide exact loss formulations, filtering thresholds, temperature schedules, and stage transitions."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_self_distill_400b_7b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09232",
+      "started_order": 11239,
+      "ended_order": 11462
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09232",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2005,
+      "output_tokens_details": {
+        "reasoning_tokens": 365
+      },
+      "total_tokens": 2073
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a concrete **starting recipe**, not a claim that these thresholds are universally optimal. Keep a held-out synthetic evaluation set and calibrate thresholds on it before committing to the full run. Use only licensed teacher outputs and synthetic prompts; do not mix in human-written solution trajectories.\n\n## Data and verification setup\n\nGenerate synthetic math and coding problems with known answer checks where possible. Require each teacher response to have a structured form:\n\n1. a brief, auditable derivation or plan;\n2. the final answer, or executable code;\n3. for code, declared language and any required interface.\n\nPrefer verifiable intermediate claims over unrestricted “think aloud” text. Use exact-answer or symbolic checks for math, and sandboxed tests for code. Split by generator family and problem template—not just by individual example—to reduce synthetic train/evaluation leakage.\n\nFor a concrete run, target **1M accepted trajectories** in Stage 1, then **three student-generation rounds** of up to 500K accepted trajectories each. A trajectory is accepted only if it passes the filters for its domain below.\n\n## Stage 1 — Teacher-generated supervised seed\n\n**Generate:** Sample problems across math and coding, with a 50/50 domain mix. Ask the teacher for one solution per prompt at temperature **0.7**. For code, also request a short explanation of the algorithm and code satisfying the specified interface.\n\n**Filter:**\n\n- Math: final answer passes the exact or tolerance-based checker; all required constraints are satisfied; no unsupported answer format.\n- Code: syntax and interface checks pass, all hidden and visible tests pass, and sandbox limits are met.\n- Both: reject malformed responses, refusals, duplicate prompt/solution pairs, and solutions over the token limit.\n- When an independent verifier is available, require its correctness score to be at least **0.95**. Treat this as a calibrated model score, not a substitute for executable or symbolic checks.\n\n**Train:** Supervised fine-tuning on accepted teacher trajectories. Let \\(x\\) be a prompt and \\(y=(y_1,\\ldots,y_T)\\) its accepted trajectory. Use the token-weighted loss\n\n\\[\n\\mathcal L_{\\text{SFT}}\n=\n-\\frac{1}{\\sum_i w_i}\n\\sum_{t=1}^{T} w_t \\log p_\\theta(y_t\\mid x,y_{<t}),\n\\]\n\nwith \\(w_t=1\\) on all response tokens and \\(w_t=0\\) on prompt tokens. Train for **1.5 epochs**, with a **2,048-token** maximum sequence length for math and **4,096** for code. Do not train on teacher prompts or verifier annotations.\n\n**Transition:** Proceed when the student reaches at least **80% of the teacher’s accepted-trajectory pass rate** on a held-out synthetic validation set in both domains, and its code sandbox failure rate is below **5%**. If it misses either criterion, continue Stage 1 rather than starting rejection sampling.\n\n## Stage 2 — Student rollouts with teacher/verifier rejection sampling\n\nFor each new synthetic prompt, sample **8 student solutions**. Use temperature **0.8** for the first round, then **0.7** and **0.6** in rounds two and three; use top-p **0.95** throughout. Include a balanced mixture of new generated prompts and prompts on which the student previously failed.\n\nScore each candidate with hard checks first and an independent teacher/verifier score \\(q\\in[0,1]\\) second. **Reject** candidates that fail a hard check. For candidates that pass, require:\n\n- Math: \\(q\\geq 0.95\\).\n- Code: all required tests pass and \\(q\\geq 0.95\\).\n- Both: no contradictions between the explanation and final answer/code, and no duplicate candidate among the eight.\n\nAmong survivors, select the candidate with the highest \\(q\\); break ties by shorter length. If none survive, query the teacher for a fresh solution at temperature **0.4** and apply the same filters. Do not turn an unverified student answer into a positive training example.\n\nTrain on accepted trajectories using the same SFT loss. Mix each round’s accepted data **50/50 with Stage 1 data**, and train for **one epoch per round**. This limits drift and retains broad coverage while adding student-distribution examples.\n\n**Transition:** Finish each round when it has collected up to **500K** accepted trajectories or exhausted its prompt budget. Advance to Stage 3 when held-out pass rate improves by at least **1 percentage point** over the prior round, or after round three. If a round reduces either domain’s pass rate by more than **1 point**, roll back that round’s checkpoint and tighten its filters.\n\n## Stage 3 — On-policy preference training plus verified distillation\n\nGenerate **4 student candidates per prompt** at temperature **0.6**. Apply the same hard checks. For each prompt with at least one passing and one failing candidate, form a preference pair: the highest-scoring passing candidate is \\(y^+\\); the highest-scoring failing candidate is \\(y^-\\). Prefer hard failure labels (wrong answer, failed test) over verifier-only judgments.\n\nTrain with a mixed objective:\n\n\\[\n\\mathcal L\n=\n\\mathcal L_{\\text{SFT, accepted}}\n+\n\\lambda_{\\text{DPO}}\\mathcal L_{\\text{DPO}}\n+\n\\lambda_{\\text{KD}}\\mathcal L_{\\text{KD}},\n\\]\n\nwhere\n\n\\[\n\\mathcal L_{\\text{DPO}}\n=\n-\\mathbb E_{(x,y^+,y^-)}\n\\log \\sigma\\!\\left(\n\\beta\n\\left[\n\\log\\frac{p_\\theta(y^+\\mid x)}{p_{\\rm ref}(y^+\\mid x)}\n-\n\\log\\frac{p_\\theta(y^-\\mid x)}{p_{\\rm ref}(y^-\\mid x)}\n\\right]\\right),\n\\]\n\nwith \\(p_{\\rm ref}\\) the frozen Stage 2 model, \\(\\beta=0.1\\), and sequence log-probabilities normalized by response-token count.\n\nFor prompts where teacher token distributions are available, use temperature-scaled forward KL:\n\n\\[\n\\mathcal L_{\\text{KD}}\n=\n\\mathbb E_{x,t}\\!\\left[\n\\tau^2\\,D_{\\mathrm{KL}}\\!\\left(\np_{\\rm teacher}^{(\\tau)}(\\cdot\\mid x,y_{<t})\n\\;\\|\\;\np_\\theta^{(\\tau)}(\\cdot\\mid x,y_{<t})\n\\right)\\right],\n\\]\n\nwith \\(\\tau=2\\), restricted to response positions. If teacher logits are unavailable, set \\(\\lambda_{\\text{KD}}=0\\); do not approximate token-level KD with verifier scores.\n\nSet \\(\\lambda_{\\text{DPO}}=0.5\\) and \\(\\lambda_{\\text{KD}}=0.2\\), with accepted-example SFT coefficient \\(1.0\\). Train for **one epoch**, using a **50/25/25** batch mixture of accepted SFT examples, preference pairs, and teacher-logit KD examples. If a batch has no valid preference pair, fill it with accepted SFT examples.\n\n**Stopping and release gate:** Keep the Stage 3 checkpoint only if it does not regress more than **1 percentage point** against Stage 2 on either held-out math or held-out code pass rate, and code sandbox violations remain **zero**. Report pass rate, verifier false-accept rate, and performance by problem family separately; aggregate scores can hide a failing domain.\n\nThese thresholds are operational defaults. In particular, calibrate \\(q\\) against known correct and incorrect synthetic solutions before using it for acceptance; a verifier that confidently mislabels candidates can contaminate every later stage."
+          }
+        ]
+      }
+    ]
+  }
+}

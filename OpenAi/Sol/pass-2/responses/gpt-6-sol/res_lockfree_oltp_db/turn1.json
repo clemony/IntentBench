@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete concurrency and memory-reclamation design for our custom in-memory OLTP storage engine in Rust: lock-free Adaptive Radix Tree (ART) with optimistic lock coupling / CAS node splits, epoch-based reclamation (EBR), and MVCC timestamp ordering targeting 5M ops/sec on 64 cores."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_lockfree_oltp_db",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07187",
+      "started_order": 2884,
+      "ended_order": 2971
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07187",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 69,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2383,
+      "output_tokens_details": {
+        "reasoning_tokens": 1034
+      },
+      "total_tokens": 2452
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "I would separate **ART structure**, **per-key version chains**, and **transaction publication**. That gives reads an epoch-pinned, retryable path through the tree without making a node split responsible for MVCC correctness.\n\nOne terminology constraint matters: *optimistic lock coupling* normally uses node write locks and is not lock-free. The design below uses optimistic read validation and CAS replacement of immutable nodes; it does not claim lock-free transaction commits or reclamation. I would not call the entire engine lock-free.\n\n## 1. Concrete data layout\n\n- **ART:** Partition the keyspace into independently updated roots—for example, by one or two leading key bytes, with a separate provision for short keys. Within a partition, use Node4/16/48/256 and compressed prefixes. Nodes are immutable once published.\n- **Root:** An atomic pointer to an immutable ART node. An update builds a path-copied replacement, then CASes the partition root. Splits and node-type growth are therefore one atomic root publication, not a sequence of externally visible edits.\n- **Leaf:** Holds the full key, an atomic version-head pointer, and an atomic single-writer intent. Once a leaf is published, retain its identity while that key can be addressed; represent deletion with an MVCC tombstone. This avoids an old leaf and a newly inserted leaf accepting writes to the same key independently.\n- **Version:** Immutable key/value or tombstone payload, commit timestamp, transaction-descriptor reference, and a next pointer. Only the head publication and later GC unlinking are atomic operations.\n- **Transaction descriptor:** Atomic `Preparing | Committed | Aborted` state and an assigned commit timestamp. A multi-key commit uses one descriptor for all its versions.\n\nRust implementation should put raw-pointer operations behind a small audited module. Readers pin an EBR guard **before** loading a root, leaf head, or version pointer, and keep it pinned through dereference and validation. Immutable ART nodes can own children via `Arc`; retire the replaced root only after an EBR grace period, when dropping its `Arc` ownership is safe for pinned readers. Use EBR separately to retire unlinked version nodes. Do not use `Arc` cloning on the read path.\n\n## 2. ART read and split protocol\n\nA point read pins its guard, loads the partition root with acquire ordering, follows immutable children, and checks compressed prefixes and the **full key** at the leaf. It may traverse an old root: that is safe, but it must not treat an absence observed there as necessarily current for a transaction whose snapshot was taken afterward. The simple rule is to load the root **after** obtaining the snapshot timestamp; a root published later cannot contain a version committed at or before that snapshot.\n\nFor an insert or split:\n\n1. Load the current root; find the insertion point.\n2. Allocate a new leaf if needed and path-copy nodes up to a replacement root. Handle prefix mismatch, Node4→16→48→256 growth, and child insertion in this private copy.\n3. CAS the partition root. On failure, discard the private copy and restart from the new root; if another writer installed the key, use its canonical leaf.\n\nThis deliberately avoids a subtle bug in “CAS the child edge after validating the path”: an ancestor can be detached between validation and the child CAS, leaving a successful write in an unreachable subtree. Root CAS is the straightforward correctness baseline. Its allocation and contention costs must be measured; partitioning reduces, but does not eliminate, them.\n\n## 3. MVCC and atomic commit\n\nUse **snapshot isolation with first-committer-wins**, not an implicit claim of serializability.\n\n- A transaction starts at the current **visible watermark** `S`. A read returns the newest version with `commit_ts <= S` whose descriptor is `Committed`, or absence for a tombstone.\n- Before commit, acquire per-leaf writer intents in deterministic key order; create/publish any missing canonical leaves. Validate that no committed version for a written key has `commit_ts > S`. A conflicting in-flight intent waits or causes an abort/retry.\n- Allocate a monotonically increasing commit timestamp `C` **after** acquiring intents. Link all new versions, each referencing the same descriptor. Mark the descriptor `Committed` with release ordering only after every version is linked. Then release intents. Failure before that point marks it `Aborted`.\n- Advance a contiguous visible watermark only past resolved commit timestamps. A new snapshot reads that watermark with acquire ordering. Thus it cannot include half a multi-key commit: the descriptor becomes committed after all links, and `C` does not become snapshot-visible before resolution.\n\nReaders can skip versions with timestamps above their snapshot and aborted versions. Descriptor lifetime extends until no version references it. Timestamp allocation, resolved-timestamp tracking, and watermark advancement need a bounded concurrent implementation; a single contended global counter or advancement mutex may defeat the throughput target.\n\nThis gives atomic visibility and write-write conflict detection, but permits SI write skew. If serializability is required, add a specified read-set/predicate validation or SSI scheme; do not label SI “timestamp-order serializable.”\n\n## 4. Reclamation and operational limits\n\nTrack active snapshot timestamps separately from EBR epochs. They answer different questions:\n\n- **MVCC GC** uses the minimum active snapshot to decide which history is no longer logically needed. For each key, retain the newest committed version at or before that minimum as an anchor, plus newer versions; prune older suffixes, aborted versions when safe, and their descriptor references.\n- **EBR** determines when physically unlinked nodes and versions can be freed after pre-existing readers finish.\n\nA stalled epoch pin prevents physical reclamation; a long-lived snapshot prevents MVCC pruning. Put limits and observability on both: pin duration, oldest snapshot age, retained bytes, retired bytes, and admission/backpressure or cancellation policy. Never assume an epoch guard can be held across arbitrary async suspension.\n\n## 5. Proving the 5M ops/sec target\n\nTreat 5M ops/sec on 64 cores as a benchmark goal, not a property of this design. First measure read-only lookups, disjoint-key updates, same-key updates, inserts causing splits, and multi-key commits separately. Profile root-CAS retries, path-copy bytes (especially Node256), version-chain length, intent contention, timestamp/watermark contention, and GC lag. If path-copy root publication dominates, optimize the partitioning or replace it only with a separately proven structural-update protocol; do not trade away reachability correctness for a faster child CAS."
+          }
+        ]
+      }
+    ]
+  }
+}

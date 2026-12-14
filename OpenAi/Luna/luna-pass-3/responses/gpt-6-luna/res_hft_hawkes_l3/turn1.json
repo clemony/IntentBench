@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the complete mathematical specification and Python research prototype for a high-frequency equity alpha signal combining multi-level L3 order-book imbalance with a mutually-exciting bivariate Hawkes process for market-order arrivals (buy/sell intensity decay kernels, MLE parameter estimation, and 50ms mid-price return predictor)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_hft_hawkes_l3",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09595",
+      "started_order": 12109,
+      "ended_order": 12222
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09595",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2987,
+      "output_tokens_details": {
+        "reasoning_tokens": 440
+      },
+      "total_tokens": 3055
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## 1. Signal specification\n\nLet market-order events be \\(e_k=(t_k,s_k)\\), where \\(s_k\\in\\{+1,-1\\}\\) denotes buyer- and seller-initiated orders, respectively. Times are in seconds, and event timestamps should be aligned to the same clock as the reconstructed book.\n\n### Multi-level L3 imbalance\n\nAt time \\(t\\), let \\(Q^b_\\ell(t)\\) and \\(Q^a_\\ell(t)\\) be displayed bid and ask quantity at price level \\(\\ell\\), ordered outward from the best quote. These quantities are obtained by aggregating the live L3 orders at each price. For \\(L\\) levels and nonnegative weights \\(w_\\ell\\), define\n\n\\[\nI_L(t)=\n\\frac{\\sum_{\\ell=1}^{L} w_\\ell\\left(Q^b_\\ell(t)-Q^a_\\ell(t)\\right)}\n{\\sum_{\\ell=1}^{L} w_\\ell\\left(Q^b_\\ell(t)+Q^a_\\ell(t)\\right)+\\varepsilon}.\n\\]\n\nFor example, \\(w_\\ell=\\exp[-\\kappa(\\ell-1)]\\) gives greater weight to nearer levels. \\(I_L\\in[-1,1]\\) when quantities are nonnegative.\n\nThis definition uses *displayed* L3 depth. It does not itself account for hidden liquidity, queue position, or cancellations; those can be added as separate features if desired.\n\n### Bivariate Hawkes model\n\nLet \\(\\lambda_+(t)\\) and \\(\\lambda_-(t)\\) be the conditional intensities of buy- and sell-initiated market orders, in events per second. Use exponential kernels:\n\n\\[\n\\lambda_i(t)=\\mu_i+\n\\sum_{j\\in\\{+,-\\}}\\sum_{k:t_k<t,\\ s_k=j}\n\\alpha_{ij}\\exp[-\\beta(t-t_k)],\n\\qquad i\\in\\{+,-\\}.\n\\]\n\nHere \\(\\alpha_{ij}\\geq0\\) is the excitation of intensity \\(i\\) caused by an event of type \\(j\\); rows index the intensity being excited, and columns index the triggering event. The common decay \\(\\beta>0\\) is in inverse seconds. A standard stationarity condition is\n\n\\[\n\\rho(A/\\beta)<1,\\qquad A=(\\alpha_{ij}),\n\\]\n\nwhere \\(\\rho\\) is the spectral radius.\n\nFor events observed on \\([0,T]\\), the conditional log-likelihood, given no pre-window events, is\n\n\\[\n\\ell(\\theta)\n=\n\\sum_{k=1}^{n}\\log\\lambda_{s_k}(t_k)\n-\\sum_{i\\in\\{+,-\\}}\\left[\n\\mu_i T+\n\\sum_{j\\in\\{+,-\\}}\\sum_{k:s_k=j}\n\\frac{\\alpha_{ij}}{\\beta}\n\\left(1-e^{-\\beta(T-t_k)}\\right)\n\\right].\n\\]\n\nIn production, initialize the intensity with pre-window event history rather than assuming an empty history.\n\n### 50 ms expected-flow predictor\n\nGiven the fitted parameters and current intensity vector \\(\\lambda_0=(\\lambda_+(t),\\lambda_-(t))^\\top\\), let \\(m(u)\\) denote expected future intensity at horizon offset \\(u\\), conditional on the current history. For the common-decay kernel,\n\n\\[\n\\frac{dm}{du}=(A-\\beta I)m+\\beta\\mu,\\qquad m(0)=\\lambda_0.\n\\]\n\nThe expected signed number of market orders during the next \\(h\\) seconds is\n\n\\[\nF_h=\\int_0^h [1,-1]m(u)\\,du.\n\\]\n\nOne practical return predictor is\n\n\\[\n\\widehat r_{t,t+h}=c+\\gamma_I I_L(t)+\\gamma_F F_h.\n\\]\n\nEstimate \\(c,\\gamma_I,\\gamma_F\\) on training data using future mid-price log returns \\(r_{t,t+h}=\\log M_{t+h}-\\log M_t\\). This keeps the Hawkes model responsible for forecasting event flow and lets the training sample estimate the mapping from depth and flow to returns. Use time-ordered validation, and fit all parameters without access to the prediction interval.\n\n## 2. Python research prototype\n\nThe following code fits the bivariate Hawkes model by maximum likelihood, forecasts signed flow over 50 ms, and fits a linear return mapping. It is deliberately an \\(O(n^2)\\) likelihood implementation intended for research-sized event windows, not production feed handling.\n\n```python\nimport numpy as np\nfrom scipy.optimize import minimize\nfrom scipy.linalg import expm\n\n\ndef _unpack(theta):\n    \"\"\"theta = log(mu_plus, mu_minus, alpha_++,..., alpha_--, beta).\"\"\"\n    p = np.exp(np.asarray(theta, dtype=float))\n    mu = p[:2]\n    A = p[2:6].reshape(2, 2)  # rows: excited intensity; cols: triggering side\n    beta = p[6]\n    return mu, A, beta\n\n\ndef hawkes_nll(theta, times, sides, T, stability_tol=1e-8):\n    \"\"\"\n    Negative conditional log-likelihood on [0, T].\n    sides: 0 = sell, 1 = buy.\n    Assumes empty pre-window history.\n    \"\"\"\n    mu, A, beta = _unpack(theta)\n\n    if not (np.all(np.isfinite(mu)) and np.all(np.isfinite(A))\n            and np.isfinite(beta) and beta > 0):\n        return 1e100\n    if np.max(np.linalg.eigvals(A / beta).real) >= 1.0 - stability_tol:\n        return 1e50\n\n    times = np.asarray(times, dtype=float)\n    sides = np.asarray(sides, dtype=int)\n    if len(times) != len(sides) or np.any(np.diff(times) < 0):\n        return 1e100\n    if np.any((sides != 0) & (sides != 1)) or np.any(times < 0) or np.any(times > T):\n        return 1e100\n\n    # Intensity just before each event. The inner sum includes only prior events.\n    loglik = 0.0\n    for k, (tk, sk) in enumerate(zip(times, sides)):\n        lam = mu.copy()\n        for j in range(k):\n            lag = tk - times[j]\n            lam += A[:, sides[j]] * np.exp(-beta * lag)\n        if lam[sk] <= 0 or not np.isfinite(lam[sk]):\n            return 1e100\n        loglik += np.log(lam[sk])\n\n    # Integrated intensity over the observation window.\n    compensator = mu.sum() * T\n    for tk, sj in zip(times, sides):\n        compensator += np.sum(A[:, sj]) * (-np.expm1(-beta * (T - tk))) / beta\n\n    return float(compensator - loglik)\n\n\ndef fit_hawkes(times, sides, T):\n    times = np.asarray(times, dtype=float)\n    sides = np.asarray(sides, dtype=int)\n\n    duration = max(float(T), 1e-9)\n    counts = np.bincount(sides, minlength=2)\n    mu0 = np.maximum(counts / duration * 0.5, 1e-5)\n    beta0 = 20.0  # per second; use multiple starts in serious applications\n    alpha0 = np.full((2, 2), 0.05 * beta0)\n\n    initial = np.log(np.r_[mu0, alpha0.ravel(), beta0])\n    bounds = [(-20, 20)] * 6 + [(-5, 10)]\n\n    result = minimize(\n        hawkes_nll, initial, args=(times, sides, duration),\n        method=\"L-BFGS-B\", bounds=bounds,\n    )\n    if not result.success and not np.isfinite(result.fun):\n        raise RuntimeError(f\"Hawkes fit failed: {result.message}\")\n\n    mu, A, beta = _unpack(result.x)\n    return {\"mu\": mu, \"A\": A, \"beta\": beta, \"optimizer\": result}\n\n\ndef hawkes_intensity_at(t, times, sides, params):\n    \"\"\"Conditional intensity at t, given observed events strictly before t.\"\"\"\n    mu, A, beta = params[\"mu\"], params[\"A\"], params[\"beta\"]\n    times = np.asarray(times)\n    sides = np.asarray(sides)\n    past = times < t\n    lam = mu.copy()\n    for tk, sj in zip(times[past], sides[past]):\n        lam += A[:, sj] * np.exp(-beta * (t - tk))\n    return lam\n\n\ndef expected_signed_flow(h, lam0, params):\n    \"\"\"Expected buy count minus sell count over the next h seconds.\"\"\"\n    mu, A, beta = params[\"mu\"], params[\"A\"], params[\"beta\"]\n    B = A - beta * np.eye(2)\n\n    # Augmented matrix exponential computes both m(h) and its time integral.\n    # z = [m; integral(m)] with z' = [[B, 0], [I, 0]] z + [beta*mu; 0].\n    # A constant coordinate makes this an ordinary homogeneous system.\n    K = np.zeros((5, 5))\n    K[:2, :2] = B\n    K[:2, 4] = beta * mu\n    K[2:4, :2] = np.eye(2)\n    z0 = np.r_[lam0, np.zeros(2), 1.0]\n    integral = (expm(K * h) @ z0)[2:4]\n    return float(integral[1] - integral[0])  # sides: 0=sell, 1=buy\n\n\ndef weighted_l3_imbalance(bid_qty, ask_qty, weights, eps=1e-12):\n    \"\"\"\n    bid_qty, ask_qty: quantities at levels 1..L from a reconstructed L3 book.\n    \"\"\"\n    bid_qty = np.asarray(bid_qty, dtype=float)\n    ask_qty = np.asarray(ask_qty, dtype=float)\n    weights = np.asarray(weights, dtype=float)\n    if not (bid_qty.shape == ask_qty.shape == weights.shape):\n        raise ValueError(\"Depth arrays and weights must have equal shape.\")\n    return float(np.dot(weights, bid_qty - ask_qty) /\n                 (np.dot(weights, bid_qty + ask_qty) + eps))\n\n\ndef fit_return_mapping(imbalance, signed_flow, future_log_return):\n    \"\"\"OLS mapping, to be fit only on training observations.\"\"\"\n    X = np.column_stack([\n        np.ones(len(imbalance)),\n        np.asarray(imbalance, dtype=float),\n        np.asarray(signed_flow, dtype=float),\n    ])\n    y = np.asarray(future_log_return, dtype=float)\n    coef, *_ = np.linalg.lstsq(X, y, rcond=None)\n    return coef  # intercept, gamma_imbalance, gamma_flow\n\n\ndef predict_return(imbalance, signed_flow, coef):\n    return float(coef[0] + coef[1] * imbalance + coef[2] * signed_flow)\n```\n\nFor each prediction timestamp \\(t\\), compute the L3 imbalance from the book state available at \\(t\\), estimate \\(\\lambda(t)\\) using only market orders strictly before \\(t\\), and call `expected_signed_flow(0.050, lam0, params)`. Train the return mapping against the log mid-price return from \\(t\\) to \\(t+50\\) ms. In a realistic evaluation, use rolling or expanding time splits, include exchange fees and slippage, and guard against overlapping-label dependence and timestamp/latency leakage. The Hawkes fit above assumes a stationary parameter set over its fitting window; refit or test that assumption across market regimes."
+          }
+        ]
+      }
+    ]
+  }
+}

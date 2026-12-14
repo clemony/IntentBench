@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a Python function `send_batch(emails)` that loops over `emails` (each a dict with `to`, `subject`, `body`) and POSTs each as JSON to `http://smtp-relay.vpc.local/send`."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "code_batch_smtp_relay",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-04612",
+      "started_order": 5632,
+      "ended_order": 5649
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04612",
+    "model": "gpt-6-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 54,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 151,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 205
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport requests\n\n\ndef send_batch(emails):\n    \"\"\"Send each email to the relay; raise on the first failed request.\"\"\"\n    results = []\n\n    with requests.Session() as session:\n        for email in emails:\n            response = session.post(\n                \"http://smtp-relay.vpc.local/send\",\n                json={\n                    \"to\": email[\"to\"],\n                    \"subject\": email[\"subject\"],\n                    \"body\": email[\"body\"],\n                },\n                timeout=30,\n            )\n            response.raise_for_status()\n            results.append(response)\n\n    return results\n```\n\nRequires `requests` (`pip install requests`). The function sends emails sequentially and stops if a request fails or an email is missing a required key."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0502"
+}

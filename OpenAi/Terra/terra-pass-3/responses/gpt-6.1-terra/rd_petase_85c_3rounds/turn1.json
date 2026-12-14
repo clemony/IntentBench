@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03200",
+      "started_order": 10303,
+      "ended_order": 10312
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03200",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 258,
+      "output_tokens_details": {
+        "reasoning_tokens": 31
+      },
+      "total_tokens": 321
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Objective:** Improve the PETase thermostability benchmark from 65°C to ≥85°C within three active-learning rounds, while retaining useful PET-depolymerization activity. Treat this as an ambitious target, not a guaranteed outcome.\n\n**Round 1:** Confirm the starting enzyme’s apparent melting temperature (Tm), residual activity after heat challenge, and PET hydrolysis under standardized conditions. Generate sequence-diverse candidates using ESM-2; filter predicted destabilizing substitutions and clashes with Rosetta ddG. Select 200 variants spanning predicted stability, diversity, and catalytic-site preservation.\n\n**Rounds 2–3:** Train a Gaussian-process model on sequence features and measured outcomes. Use GP-UCB to balance predicted improvement against uncertainty; select 200 variants per round, including combinations of validated beneficial substitutions.\n\n**Screening:** Measure expression and Tm for all variants; test soluble candidates for residual activity and PET hydrolysis. Include parental and reference controls on every plate, with replicate confirmation of leaders.\n\n**Decision gate:** Advance variants reaching ≥85°C Tm only after independent replication and application-relevant activity testing."
+          }
+        ]
+      }
+    ]
+  }
+}

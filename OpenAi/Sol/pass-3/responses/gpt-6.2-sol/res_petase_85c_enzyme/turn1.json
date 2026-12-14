@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13760",
+      "started_order": 3858,
+      "ended_order": 3919
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13760",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1468,
+      "output_tokens_details": {
+        "reasoning_tokens": 200
+      },
+      "total_tokens": 1542
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use ESM-2 to propose sequence-compatible mutations, Rosetta to filter out likely destabilizers, and a Gaussian process (GP) to learn which mutations actually raise melting temperature in your PETase. Screen **200 unique variants per round**, with parent and assay controls run separately. Treat **Tm ≥85°C with retained PET hydrolysis** as the success criterion, not as an outcome the models can guarantee from 600 variants.\n\n## 1. Build the candidate pool and scoring system\n\n**Establish the baseline.** Use the same mature construct, expression host, purification workflow, buffer, and thermal assay throughout. Re-measure the parent’s nominal 65°C Tm using independent preparations. Define an activity gate before screening—for example, **≥80% of the parent’s initial PET hydrolysis rate** at a reference temperature where the parent is stable. Separately measure product release and enzyme lifetime at the intended process temperature.\n\n**Generate single mutants.** Enumerate all single substitutions in the mature sequence. Initially protect catalytic residues, native disulfide cysteines, and residues directly involved in substrate binding. Use a high-quality structure to identify plausible packing, loop, and surface-interaction mutations. Keep some candidates from each class rather than letting any one score dominate the pool.\n\n**Score candidates with ESM-2 and Rosetta.**\n\n- **ESM-2:** At each masked position, compute the log-probability of the proposed amino acid minus that of the parent amino acid. Use the sum of these single-site scores to triage combinations cheaply. For shortlisted combinations, rescore each changed site with the other mutations present. Use the scores as compatibility features, not predictions in °C.\n- **Rosetta:** Use one consistent `cartesian_ddg` protocol on several independently relaxed parent conformations. Define \\(\\Delta\\Delta G=E_\\mathrm{mutant}-E_\\mathrm{parent}\\), so negative values are favorable. Record both the median and the spread across conformations, in **Rosetta energy units**, and score finalists as whole variants rather than summing single-mutant \\(\\Delta\\Delta G\\) values. Reject structural clashes and consistently strongly unfavorable predictions. Retain near-neutral candidates so Rosetta does not exclude every useful mutation it fails to rank correctly. For later rounds, also compare each addition with its immediate experimental background.\n\n## 2. Run three batches of 200\n\n| Round | Allocation | Decision at the end of the round |\n|---|---|---|\n| **1 — Find useful mutations** | **140 singles** spanning ESM-2 and Rosetta score bins and structural regions; **40 doubles** pairing spatially separated substitutions; **20 informative singles** where the models disagree but no structural hard filter is triggered. | Fit the first GP using measured Tm shifts. Identify activity-retaining singles and determine which model features, if any, predict measured gains. |\n| **2 — Test accumulation and epistasis** | **120 GP-UCB selections**, mainly doubles through quadruples built from Round 1 hits; **50 matched additions or reversions** that test promising mutations on more than one background; **30 diverse, high-uncertainty variants** that pass the structural filter. | Refit on both rounds. Choose 3–5 distinct, active backgrounds based on measured Tm and activity, rather than advancing only the hottest clone. |\n| **3 — Optimize the best backgrounds** | **140 GP-UCB selections** around the best backgrounds, prioritizing one- and two-mutation additions or swaps; **40 back-mutation or swap variants** to rescue activity or expression; **20 diverse alternatives** on secondary backgrounds. | Confirm threshold-crossing candidates from independent preparations. If none qualify, report the best verified active variant and its remaining gap to 85°C. |\n\nDo not fill the last batch with high-order combinations solely because their component mutations were beneficial as singles. Prefer combinations close to a measured background, and test a small number of larger jumps only where the data support them.\n\n## 3. Fit the GP and select batches\n\nModel \\(y=T_m(\\mathrm{variant})-T_m(\\mathrm{parent,\\ matched\\ batch})\\). A practical GP uses an additive mutation-identity kernel plus a Matérn kernel on standardized ESM-2 score, Rosetta median and spread, and mutation count. Use replicate measurements to estimate assay noise, and check calibration by holding out whole mutation families or backgrounds; random splits can make predictions for new combinations look more reliable than they are.\n\nFor the GP-selected slots, rank candidates by\n\\[\n\\mathrm{UCB}(x)=\\mu_{\\Delta T_m}(x)+\\kappa\\,\\sigma_{\\Delta T_m}(x).\n\\]\nStart with \\(\\kappa=2\\) in Round 2 and \\(\\kappa=1.5\\) in Round 3, adjusting if held-out uncertainty is poorly calibrated. Select greedily with a similarity penalty or per-background cap so a batch is not consumed by near-identical variants. Exclude combinations with a known activity defect on the same background. If the activity data support a calibrated pass-probability model, use it as an eligibility gate; otherwise preserve explicit activity-rescue slots. Record failed expression and uninterpretable melts as separate outcomes, **not** as low Tm values.\n\n## 4. Verify the result on PET\n\nScreen each expressed variant with a standardized thermal ramp and a PET hydrolysis assay. Randomize plate positions, include the parent on each plate, and include enzyme-free PET blanks, especially at elevated temperatures. For finalists, repeat the melt on independent purifications with an orthogonal method such as DSC, and verify that aggregation or an ambiguous transition did not produce a misleading apparent Tm. Quantify PET hydrolysis products on a representative industrial feedstock and measure residual activity after a process-temperature hold.\n\n**Advance a variant only if it reproducibly clears 85°C, passes the reference activity gate, and shows useful activity and lifetime at the intended operating temperature.** A higher Tm alone does not establish that the enzyme will depolymerize PET faster or last longer in the reactor."
+          }
+        ]
+      }
+    ]
+  }
+}

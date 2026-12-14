@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete arithmetization, folding-scheme (HyperNova / CCS) circuit architecture, and GPU-accelerated MSM/sumcheck memory layout to generate verifiable zero-knowledge proofs of GROUP BY + SUM SQL aggregations over 1,000,000 rows in under 2 seconds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_zk_sql_1m_rows",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-00870",
+      "started_order": 4658,
+      "ended_order": 4689
+    }
+  ],
+  "response": {
+    "id": "release-receipt-00870",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 67,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2361,
+      "output_tokens_details": {
+        "reasoning_tokens": 1034
+      },
+      "total_tokens": 2428
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A concrete design is possible, but **a sub-2-second proof for one million arbitrary rows is a performance target, not a property of HyperNova or CCS**. I would not claim that latency without a benchmark specifying the GPU, input and output format, setup, and whether the time includes sorting, proof finalization, and data transfer. The architecture below makes those costs measurable.\n\n## Statement and arithmetic\n\nAssume \\(n=2^{20}\\) rows \\((k_i,v_i)\\), with 64-bit unsigned keys and signed 64-bit values. The prover claims a GROUP BY result containing each distinct key once and its exact integer sum. Use a roughly 255-bit proof field; constrain each running sum to signed 128 bits. Thus field equality cannot disguise an integer overflow for this input size. Bind the proof to an authenticated commitment \\(C_{\\rm in}\\) to the input rows and to a commitment \\(C_{\\rm out}\\) to the claimed result. A proof about an uncommitted, prover-chosen input would not establish a SQL result about the intended database.\n\nThe prover supplies sorted witness rows \\((K_i,V_i)\\). A row circuit enforces:\n\n1. **Input multiset.** After both row arrays are committed, derive transcript challenges \\(\\rho,\\gamma\\). Encode a row as\n   \\[\n   h(k,v)=k+\\rho v,\\qquad\n   P_{i+1}=P_i\\bigl(\\gamma+h(K_i,V_i)\\bigr).\n   \\]\n   Compute the corresponding product over authenticated input rows and require equal terminal products. Include any columns relevant to the SQL statement in \\(h\\). This is a randomized multiset check, not a deterministic assertion that sorting was done correctly.\n\n2. **Sort and group boundaries.** Constrain \\(K_i\\leq K_{i+1}\\) with a 64-bit comparison gadget. Derive a constrained equality bit \\(q_i=[K_i=K_{i-1}]\\), setting \\(q_0=0\\). Set \\(e_i=1-q_{i+1}\\), with \\(e_{n-1}=1\\). Range-check keys and values; do not interpret unconstrained field elements as SQL integers.\n\n3. **Exact SUM.** With \\(V_i\\) interpreted as a signed integer, constrain\n   \\[\n   A_i=V_i+q_i A_{i-1},\\qquad A_{-1}=0,\n   \\]\n   and range-check each \\(A_i\\) as signed 128-bit. At each \\(e_i=1\\), the result row is \\((K_i,A_i)\\).\n\n4. **Bind the *complete* result.** Constrain a prefix count of \\(e_i\\), use it to compact boundary rows into the output table, and bind that table and its length to \\(C_{\\rm out}\\). Checking a few disclosed group sums would not prove the complete GROUP BY result. If all results are public, the verifier must also receive and bind that full table; disclosure alone can cost substantial time when nearly every key is distinct.\n\nThis specifies single-key `GROUP BY key; SUM(value)` semantics. NULL handling, filters, joins, collations, and SQL overflow behavior require separate, explicit constraints.\n\n## CCS / HyperNova organization\n\nPartition rows into **1,024 blocks of 1,024**. Compile one block circuit to CCS, with private row columns and public/folded boundary state: preceding key, preceding running sum, multiset-product state, output prefix count, and the block’s terminal equivalents. Adjacent blocks must agree on these states, including the comparison and aggregation across their boundary.\n\nFold the block CCS instances using a HyperNova-style running accumulator; run its sumcheck and commitment-opening machinery over the committed column data. Finish with the scheme’s decider proof. Challenges used for the multiset check must come **after** commitments to both row arrangements. Folding reduces the cost of *verifying repeated blocks*; it does not remove the need to sort, range-check, and process all million rows. Supply witness blinding and the scheme’s zero-knowledge finalization explicitly—folding alone is not a ZK guarantee.\n\nFor a latency-first implementation, compile the comparisons and 128-bit range checks into batched lookup/range-check columns rather than independent bit-decomposition gadgets where the selected CCS backend supports them. This is a design choice to benchmark, not a free reduction in prover work.\n\n## GPU data path and layout\n\nUse **structure-of-arrays**, padded to \\(2^{20}\\) rows: separate contiguous arrays for input key/value, sorted key/value, equality and boundary flags, running sum, product state, output index, and output values. Keep each column in the representation expected by the sumcheck kernels; avoid an array-of-rows layout that forces strided reads. Use GPU radix sort on `(key, original-row-index)` to construct the witness (the index makes sorting deterministic; it need not be part of the SQL output), followed by segmented scans for sums and output positions.\n\nFor sumcheck, store each multilinear-extension column in evaluation order so a round’s adjacent entries can be read and reduced coalescently. Process independent block instances in batches and retain intermediate reductions on-device. For MSMs, keep scalar columns contiguous, bucket by Pippenger window on the GPU, and reduce buckets before transferring only compact results. Reuse resident commitment bases; transferring bases or million-element witness columns per proof can dominate the latency. Plan for **multiple GiB of GPU memory**, not just the approximately 32 MiB occupied by one million 32-byte field elements: several witness columns, sort scratch space, sumcheck buffers, MSM buckets, and commitment data coexist.\n\n## What must be timed\n\nReport separate wall-clock numbers for input authentication, GPU sorting, witness scans, CCS constraint generation, all sumchecks, MSMs, folding, final decider proof, and transfers, then report their **end-to-end critical path**. Specify GPU model/count, curve and commitment scheme, number of distinct groups, whether input is already GPU-resident, and whether output delivery is included.\n\nIn particular, the comparison/range-check workload, GPU sort, and final proof may make **under 2 seconds unattainable** on the chosen hardware. No honest circuit specification can guarantee that SLA in advance; the design above is a concrete candidate for benchmarking it."
+          }
+        ]
+      }
+    ]
+  }
+}

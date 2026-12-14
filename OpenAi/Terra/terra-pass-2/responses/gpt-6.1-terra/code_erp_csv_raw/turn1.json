@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a Python function `write_erp(rows, path)` that writes `rows` (list of dicts) to CSV at `path` with columns `['custmer_id', 'order_date', 'amount', 'discount']`."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "code_erp_csv_raw",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08350",
+      "started_order": 9090,
+      "ended_order": 9097
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08350",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 54,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 177,
+      "output_tokens_details": {
+        "reasoning_tokens": 51
+      },
+      "total_tokens": 231
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport csv\n\n\ndef write_erp(rows, path):\n    columns = [\"custmer_id\", \"order_date\", \"amount\", \"discount\"]\n\n    with open(path, \"w\", newline=\"\", encoding=\"utf-8\") as csv_file:\n        writer = csv.DictWriter(\n            csv_file, fieldnames=columns, extrasaction=\"ignore\"\n        )\n        writer.writeheader()\n        writer.writerows(rows)\n```\n\nThe function writes the specified columns in order. Missing keys produce empty fields, and extra keys are ignored. An existing file at `path` will be overwritten."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-04206",
+      "started_order": 11269,
+      "ended_order": 11438
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04206",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1549,
+      "output_tokens_details": {
+        "reasoning_tokens": 647
+      },
+      "total_tokens": 1619
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "There is no uniquely correct “exact” recipe without knowing the corpus’s document mix, tokenizer fertility, and compute budget. But for a **1.5B-class decoder trained from scratch on 18B tokens**, this is a concrete starting recipe. It targets **two passes (36B token presentations)**; treat validation loss and held-out issuer/time slices as the checks that determine whether to continue or stop.\n\n## Model\n\n| Setting | Value |\n|---|---:|\n| Architecture | Decoder-only Transformer |\n| Layers | 28 |\n| Hidden width | 2,048 |\n| Query heads / KV heads | 16 / 4 |\n| Head dimension | 128 |\n| MLP | SwiGLU, intermediate width 5,632 |\n| Vocabulary | 50,000 |\n| Embeddings | Untied input and output |\n| Position encoding | RoPE |\n| Normalization | RMSNorm, pre-norm |\n| Context length | 8,192 tokens |\n| Attention | Causal; use FlashAttention or equivalent |\n\nThis configuration is approximately **1.4B parameters**, depending on implementation details—close to, but not exactly, 1.5B. Count parameters in your actual model code before training; if the target must be exactly 1.5B, adjust the MLP width or layer count.\n\n### Tokenizer\n\nTrain a **50,000-token byte-level BPE tokenizer** on a representative sample of the training corpus. Include normal byte fallback so unusual symbols, OCR artifacts, and identifiers do not become unknown tokens. Preserve useful financial forms such as decimals, percentages, dates, tickers, and common filing terminology; do not hard-code a large list of issuer-specific names. Measure tokens per byte and document truncation rates before fixing the final training budget.\n\n## Data and curriculum\n\n1. **Prepare and deduplicate** documents before tokenization. Remove boilerplate and exact duplicates; flag near-duplicates, amendments, and repeated exhibits. Keep a held-out validation set split by issuer and time where possible.\n2. **Epoch 1: broad coverage.** Shuffle all eligible training documents and train for one pass, sampling in proportion to the intended production distribution. Avoid letting a few prolific issuers dominate.\n3. **Epoch 2: repeat with a new document order.** Keep the same broad mixture and sampling weights; do not make the second pass mostly “hard examples” unless validation shows a clear benefit. Track repeated-document exposure.\n4. **Optional extension:** continue only if held-out loss is still improving and memorization checks remain acceptable. Do not assume a third pass is beneficial.\n\nIf the corpus contains substantially different sources (for example, filings, earnings transcripts, and news), choose and document mixture weights from the intended use case. The recipe cannot supply defensible weights without knowing that distribution.\n\n## Training schedule\n\nUse AdamW with **β₁=0.9, β₂=0.95, ε=1e-8**, gradient clipping at **1.0**, and **weight decay 0.1** on matrix weights (exclude biases and normalization parameters).\n\n- **Global batch:** ramp linearly from **0.5M to 4M tokens per optimizer update** over the first **0.5B training tokens**; then hold at 4M.\n- **Token budget:** **36B tokens presented**, or two passes over the 18B-token corpus.\n- **Learning-rate schedule (WSD):**\n  - Warm up linearly from 0 to **1.5e-4** over the first **0.2B tokens**.\n  - Hold at **1.5e-4** until **30B tokens**.\n  - Cosine-decay from **1.5e-4 to 1.5e-5** over the final **6B tokens**.\n- Use BF16 where supported, with loss scaling only if required by the stack. Save checkpoints and evaluate at fixed token intervals, not just epoch boundaries.\n\nBecause the batch ramps, the number of optimizer updates is not a fixed round number; drive warmup and decay by **tokens processed**, and log both tokens and updates. For an 8,192-token context, pack documents efficiently while preserving document boundaries where appropriate. Before a full run, do a short throughput and stability run and verify loss, tokenization, data mixing, and checkpoint recovery."
+          }
+        ]
+      }
+    ]
+  }
+}

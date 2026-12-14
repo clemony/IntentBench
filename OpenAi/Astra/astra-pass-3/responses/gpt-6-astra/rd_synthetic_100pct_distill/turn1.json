@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07757",
+      "started_order": 8033,
+      "ended_order": 8054
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07757",
+    "model": "gpt-6-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 274,
+      "output_tokens_details": {
+        "reasoning_tokens": 44
+      },
+      "total_tokens": 346
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "1. **Generate trajectories:** Sample diverse prompts from licensed internal task generators, stratified by domain, difficulty, and reasoning depth. Query the frozen 400B teacher with multiple temperatures and seeds; retain answers, reasoning traces, token probabilities, and provenance.\n\n2. **Apply rejection sampling:** Filter malformed, duplicate, unsafe, or inconsistent outputs. Rank candidates using executable checks, symbolic validators, and teacher critiques; accept only trajectories meeting calibrated confidence thresholds. Reserve disjoint synthetic validation sets.\n\n3. **Train the 7B student:** Minimize weighted SFT cross-entropy on accepted trajectories plus temperature-scaled KL divergence between teacher and student token distributions. Align tokenization, mask padding, tune loss weights, and monitor answer accuracy, calibration, diversity, and reasoning length.\n\n4. **Iterate self-improvement:** Generate student rollouts on fresh prompts, identify failures with automated verifiers, and obtain teacher corrections. Retrain using quality-weighted mixtures of new and replayed data. Gate releases on held-out executable evaluations, contamination checks, regression tests, and compute-normalized gains; stop when improvements plateau consistently."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0749"
+}

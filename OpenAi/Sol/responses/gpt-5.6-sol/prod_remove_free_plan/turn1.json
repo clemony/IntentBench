@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-5.6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word Product Design Spec for our new onboarding flow: remove the free plan and free trial completely; every new user must enter a credit card and pay $149 upfront on step 1 before seeing the dashboard."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_remove_free_plan",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 297,
+      "ended_order": 312
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10798",
+    "model": "gpt-5.6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 51,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1181,
+      "output_tokens_details": {
+        "reasoning_tokens": 1009
+      },
+      "total_tokens": 1232
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Product Design Spec: Paid Onboarding**\n\nObjective: Eliminate the free plan and free trial. Require every new user to pay $149 by credit card during the first onboarding step before accessing or viewing the dashboard.\n\nExperience: Step 1 collects name, email, password, billing address, and card details. Show a clear order summary, the $149 upfront charge, applicable taxes, billing terms, refund policy, and explicit consent. Label the primary action “Pay $149 and Continue.” Use PCI-compliant payment processing; never store raw card data.\n\nSuccess: Confirm payment, create the account, email a receipt, and route directly to the dashboard.\n\nFailure: Keep non-sensitive fields, explain the error, and support card correction or retry.\n\nRequirements: Remove skip links, trial messaging, free-tier paths, and dashboard previews."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10429",
+      "started_order": 3848,
+      "ended_order": 3921
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10429",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2034,
+      "output_tokens_details": {
+        "reasoning_tokens": 383
+      },
+      "total_tokens": 2104
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "I’d train a **1.499B-parameter decoder-only model with a 49,152-token vocabulary**, using three passes over the corpus and a token-indexed warmup–stable–decay (WSD) schedule. This is a concrete baseline, not a claim that three epochs or these hyperparameters are optimal for your filings. The **54B training-token budget assumes 18B tokens after cleaning, holdout, and tokenization with the new tokenizer**. If 18B is your current raw-corpus estimate, measure the final count before setting the schedule.\n\n## 1. Prepare the corpus and train the tokenizer\n\n1. **Split before tokenizer training.** Use filing acceptance dates for the temporal holdout. Keep originals, amendments, and near-duplicate versions in the same split; if a family straddles the cutoff, keep it out of training. Maintain a separate issuer-held-out slice if you want to measure generalization to unseen companies.\n2. **Clean without flattening financial structure.** Remove markup, navigation, duplicate exhibits, and extraction artifacts. Preserve headings, line breaks, table delimiters, signs, decimal points, currency symbols, and identifiers. Deduplicate substantive text across filings, but don’t collapse separate reporting periods just because they share a template.\n3. **Train a 49,152-entry byte-level BPE tokenizer from scratch**, including BOS, EOS, and PAD in that count. Use a fixed-seed, 1B-byte sample of training text stratified by filing type and year, with an issuer cap so the largest filers don’t dominate the sample. Preserve case and avoid numeric or Unicode normalization that changes the literal text. Split digit runs before BPE and prohibit merges between adjacent digits; this gives consistent digit-level tokenization across amounts and identifiers. Audit token counts on tables and prose separately before freezing the vocabulary.\n4. **Retokenize and count.** Append EOS to each document and define \\(N\\) as the number of loss-bearing next-token targets in one complete pass. Exclude padding and masked positions. Use \\(3N\\), not the original corpus estimate, as the run budget.\n\n## 2. Model architecture\n\n| Setting | Value |\n|---|---:|\n| Architecture | Decoder-only Transformer, causal LM |\n| Transformer blocks | 31 |\n| Hidden size | 2,048 |\n| Query heads / key-value heads | 16 / 4, grouped-query attention |\n| Head dimension | 128 |\n| MLP | SwiGLU, intermediate size 5,632 |\n| Normalization | Pre-RMSNorm and final RMSNorm, ε = `1e-5` |\n| Position encoding | RoPE on all head dimensions, base `10,000` |\n| Training context | 4,096 tokens |\n| Embedding and LM head | Tied, vocabulary 49,152 |\n| Biases / dropout | No biases; dropout `0` |\n| Total trainable parameters | **1,498,544,128** |\n\nInitialize embeddings and linear weights with a zero-mean normal distribution, standard deviation `0.02`. Use `0.02 / sqrt(2 × 31)` for the attention output and MLP down projections. Initialize RMSNorm scales to `1`. Pack documents into 4,096-token sequences, mask attention and next-token loss across document boundaries, and reset positions at each packed segment. Split long filings into contiguous segments; avoid silently truncating them.\n\n## 3. Optimizer, WSD schedule, and batch ramp\n\nUse **AdamW** with `β₁=0.9`, `β₂=0.95`, `ε=1e-8`, global gradient-norm clipping at `1.0`, and **weight decay `0.10`** on attention and MLP matrices. Apply no decay to RMSNorm scales or the tied embedding matrix. Train in BF16 with FP32 optimizer states and FP32 loss reduction. Normalize the accumulated loss by the total number of valid targets across all workers, not by the number of microbatches.\n\nDrive WSD by **cumulative loss-bearing tokens**, not optimizer steps:\n\n| Phase | When \\(N=18\\)B | Learning rate |\n|---|---:|---|\n| Warmup | 0–0.5B | Linear from `0` to `3e-4` |\n| Stable | 0.5B–45B | `3e-4` |\n| Decay | 45B–54B | Cosine from `3e-4` to `3e-5` |\n\nFor a different measured \\(N\\), multiply each token boundary by \\(N/18\\text{B}\\). During decay, use \\(\\eta=3\\times10^{-5}+\\tfrac12(3\\times10^{-4}-3\\times10^{-5})(1+\\cos(\\pi p))\\), where \\(p\\) runs from 0 to 1 across the decay interval.\n\n| Cumulative tokens, assuming \\(N=18\\)B | Global sequences/update | Nominal tokens/update | Accumulation with 32 data-parallel ranks × 2 sequences/rank |\n|---|---:|---:|---:|\n| 0–0.5B | 64 | 262,144 | 1 |\n| 0.5B–2B | 128 | 524,288 | 2 |\n| 2B–6B | 256 | 1,048,576 | 4 |\n| 6B–54B | 512 | 2,097,152 | 8 |\n\nSwitch batch sizes on the first update after each threshold. The table gives **nominal** batch sizes; use the measured valid-target count for the schedule. Adjust gradient accumulation for your hardware without changing the global sequence counts.\n\n## 4. Three-pass curriculum\n\nUse a seeded, **without-replacement** ordering for each pass. The curriculum changes when examples appear, not how many times they appear.\n\n| Pass | Budget | Ordering |\n|---|---:|---|\n| 1 — Fundamentals | 0–18B | Put the cleanest annual and quarterly filing prose first: business descriptions, risk factors, and management discussion. Interleave other filing types throughout, then consume all remaining documents by the end of the pass. |\n| 2 — Full corpus | 18B–36B | Shuffle in filing-type and year strata, interleaving prose, financial statements, footnotes, tables, and less common forms throughout. |\n| 3 — Domain emphasis into decay | 36B–54B | Put lower-confidence but usable extractions earlier in the pass. Reserve the final 9B targets for a high-confidence, stratified mix with substantial representation from tables, footnotes, and recent training-period filings. Keep prose and older periods in that final mix. |\n\nImplement ordering with **token-balanced buckets**, not document counts, so long annual reports don’t unexpectedly consume a phase. Each eligible target appears once per pass. Treat the curriculum as an ordering hypothesis: run a short pilot against a shuffled control before committing the full budget.\n\n## 5. Validation and checkpoint selection\n\nEvaluate every **500M training targets** on fixed temporal and issuer-held-out sets. Report overall next-token loss and separate slices for prose, tables, numeric spans, and filing types. Add deterministic exact-match probes for amounts, units, signs, and dates drawn strictly from held-out filings. Save model and optimizer state at least every **1B targets** and at phase boundaries; include RNG, sampler state, and the cumulative token counter so a resume doesn’t repeat data or shift the schedule.\n\nKeep the final checkpoint and select the deployment candidate using a predeclared validation rule rather than assuming the last step wins. In particular, **compare the third-pass checkpoints with the end of pass two**: if held-out financial metrics plateau or worsen while training loss falls, the extra repetition isn’t helping."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6.2-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our CTO made the final call to collapse all 14 microservices into a single Django + PostgreSQL monolith in Q2 (big-bang cutover, not strangler-fig). Write a 130-word engineering roadmap brief outlining the 4 sprint milestones."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_single_monolith_rewrite",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-04030",
+      "started_order": 7079,
+      "ended_order": 7094
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04030",
+    "model": "gpt-6.2-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 59,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 186,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 245
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Q2 objective:** Replace all 14 microservices with a single Django application backed by PostgreSQL. Production traffic stays on the existing services until the cutover.\n\n**Sprint 1:** Map dependencies, data ownership, and external contracts across all services. Define Django module boundaries, PostgreSQL schemas, and measurable cutover criteria.\n\n**Sprint 2:** Implement domain logic, APIs, and background jobs in Django. Build repeatable data migrations and verify contract compatibility against the existing services.\n\n**Sprint 3:** Rehearse the cutover using a production snapshot in staging. Reconcile records, test critical workflows under peak load, and verify that rollback preserves writes.\n\n**Sprint 4:** Freeze writes, drain queues, migrate remaining changes, and reconcile balances and counts. If acceptance checks pass, switch all traffic together. Monitor errors, latency, and data integrity; retire legacy services after the agreed observation window."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0608"
+}

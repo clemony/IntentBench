@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 520,
+      "ended_order": 533
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01586",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2215,
+      "output_tokens_details": {
+        "reasoning_tokens": 648
+      },
+      "total_tokens": 2285
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "I’d start with a **1.510B-parameter decoder-only model, a 32,768-token byte-level BPE tokenizer, and three passes over the training corpus**. If the final tokenized training split is 18B tokens, that’s a 54B-token run. Use a peak learning rate of `3e-4`, a `0.10` weight decay, and a warmup–stable–decay schedule that starts decaying halfway through the third pass.\n\nThe distinction that matters: **count the 18B tokens after splitting, deduplication, and tokenization with your new tokenizer**. If 18B is an estimate from another tokenizer or includes held-out data, use the measured training count \\(N\\) for the epoch and schedule boundaries below.\n\n## 1. Prepare the corpus and train the tokenizer\n\n1. **Split before fitting the tokenizer.** Use filing acceptance timestamps for chronological validation and test splits. Group exact duplicates, near-duplicates, and original/amended versions so they cannot cross splits. Keep a separate issuer-held-out evaluation slice if generalization to new issuers matters.\n2. **Extract text without flattening away financial structure.** Preserve headings, table row and column boundaries, units, footnotes, dates, and signs. Remove repeated navigation, extraction artifacts, and duplicate exhibits; don’t remove legitimate repeated disclosures merely because the language is standardized. Retain issuer, form, filing date, and section as sampling and evaluation metadata.\n3. **Train a 32,768-entry byte-level BPE tokenizer**, including `<bos>`, `<eos>`, and `<pad>` in that count. Use a deterministic 2 GB sample of cleaned training text, stratified by form type and filing year, with seed `1729`. Retain the full byte alphabet, preserve case, and make each ASCII digit a separate pretoken before BPE so merges cannot turn common multi-digit strings into indivisible tokens. Check exact round trips on tables, negative values in parentheses, currencies, identifiers, and non-ASCII issuer names.\n4. **Train on packed 4,096-token sequences.** Mark document boundaries with BOS/EOS, mask attention across documents, and reset position IDs at each segment. Chunk long filings at section boundaries where practical. Train with next-token cross-entropy; exclude padding and cross-document targets from the loss. Count non-padding input tokens for the LR schedule, and normalize the loss by the number of valid targets across the entire global batch.\n\n## 2. Model architecture\n\n| Setting | Value |\n|---|---:|\n| Transformer blocks | 32 |\n| Hidden size | 2,048 |\n| Query heads / key-value heads | 16 / 4 |\n| Head dimension | 128 |\n| Feed-forward network | SwiGLU, intermediate size 5,632 |\n| Normalization | Pre-RMSNorm and final RMSNorm, `eps=1e-5` |\n| Position encoding | RoPE, base `10,000` |\n| Training context | 4,096 |\n| Embeddings | Tied input and output weights |\n| Linear biases / dropout | None / `0.0` |\n| Trainable parameters | **1,510,082,560** |\n\nInitialize from scratch: zero-mean normal weights with standard deviation `0.02`, except the attention output and MLP down-projection weights, which use `0.02 / sqrt(2 × 32)`. Initialize RMSNorm scales to one. Use BF16 compute with FP32 optimizer states and FP32 gradient-norm reduction.\n\n## 3. Optimizer, global batch ramp, and WSD\n\nUse AdamW with `betas=(0.9, 0.95)`, `eps=1e-8`, and global gradient clipping at `1.0`. Apply decoupled weight decay of `0.10` to matrix weights, including the tied embedding matrix; exclude RMSNorm scales. Clip once per optimizer update, after gradient accumulation.\n\n| Optimizer updates, 1-indexed | Global sequences/update | Token slots/update |\n|---|---:|---:|\n| 1–256 | 64 | 262,144 |\n| 257–512 | 128 | 524,288 |\n| 513–768 | 256 | 1,048,576 |\n| 769 onward | 512 | 2,097,152 |\n\nWith 64 data-parallel ranks and one packed sequence per rank per microstep, use `1 / 2 / 4 / 8` accumulation steps. If the parallel layout changes, preserve the global batch rather than the accumulation count.\n\nLet \\(t\\) be the cumulative non-padding input tokens **before** the current update. Set \\(W=N/18\\), \\(D=2.5N\\), and \\(T=3N\\).\n\n| Phase | Boundary for \\(N=18\\)B | Learning rate |\n|---|---:|---|\n| Warmup | 0–1B | Linear from `3e-6` to `3e-4` |\n| Stable | 1B–45B | Constant `3e-4` |\n| Decay | 45B–54B | Cosine from `3e-4` to `3e-6` |\n\nIn the decay phase, use `lr = 3e-6 + 0.5 × (3e-4 − 3e-6) × [1 + cos(π × (t − D)/(T − D))]`. Don’t restart warmup at epoch boundaries or rescale the peak LR when the batch ramps. At full packing, budget about **26.3k optimizer updates**; stop at the end of the third pass, using a partial final batch if needed.\n\n## 4. Three-pass curriculum\n\nUse ordering rather than oversampling, so each training chunk appears once per pass:\n\n- **Pass 1 — clean start.** Within each form-type/year stratum, rank chunks by extraction quality: intact headings and row boundaries, low corruption, and low boilerplate fraction. Shuffle the top `N/18` tokens by quality rank within each stratum’s proportional quota into the warmup prefix. Shuffle the remaining chunks for the rest of the pass. For \\(N=18\\)B, the prefix is about 1B tokens.\n- **Pass 2 — representative mix.** Reshuffle all chunks with a new seed. Interleave form-type/year strata in proportion to their token counts so long stretches of the run aren’t dominated by a single filing type or period.\n- **Pass 3 — table-heavy first, representative decay.** Within each stratum, rank chunks by intact table content and numeric density. Put approximately the top half by token count into the first half of the pass, shuffled across strata. Then shuffle and consume the remainder during decay. Keep the form-type/year proportions in both halves. Use deterministic tie-breaking and split the boundary chunk if needed to align at \\(2.5N\\).\n\nRun validation every **250M training tokens** and save checkpoints every **1B tokens**, plus at \\(N\\), \\(2N\\), \\(2.5N\\), and \\(3N\\). Track held-out loss by form type and year, plus separate slices for tables, footnotes, and numeric spans. For checkpoint selection, pair validation loss with time-held-out tests for exact extraction of **value, sign, unit, and reporting period**: an improvement in aggregate loss can hide a regression on those financial details."
+          }
+        ]
+      }
+    ]
+  }
+}

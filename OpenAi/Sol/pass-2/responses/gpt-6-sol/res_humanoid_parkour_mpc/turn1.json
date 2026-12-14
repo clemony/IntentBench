@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the exact nonlinear contact-implicit trajectory optimization (complementarity constraints, centroidal momentum dynamics) and 200Hz real-time whole-body MPC controller for dynamic bipedal vaulting over a 0.9m obstacle on a 45kg torque-controlled humanoid."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_humanoid_parkour_mpc",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03190",
+      "started_order": 2890,
+      "ended_order": 2957
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03190",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 62,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1929,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 1991
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A unique *numerical* controller cannot be specified from mass and obstacle height alone: the robot geometry, inertias, actuator limits, foot contacts, friction, obstacle width and location, and compute budget are also needed. The following is an exact **hybrid rigid-body formulation** for those quantities once identified, followed by a realizable 200 Hz control architecture. “Exact” here refers to the stated rigid-body/contact model—not to an exact finite-dimensional transcription or a guaranteed 5 ms solution of the resulting nonlinear program.\n\n## 1. Contact-implicit vault trajectory optimization\n\nLet \\(q\\in SE(3)\\times\\mathbb R^{n}\\) be floating-base configuration, \\(v\\in\\mathbb R^{6+n}\\) generalized velocity, and \\(\\tau\\in\\mathbb R^n\\) joint torque. Model each possible foot–floor contact by a point \\(i\\) with position \\(r_i(q)\\), gap \\(\\phi_i(q)\\), Jacobian \\(J_i(q)\\), and force \\(f_i=f_{n,i}n+f_{t,i}\\). Do **not** include obstacle contact in the admissible contact set: the obstacle must be cleared, not used for support.\n\nOptimize the free final time \\(T\\), state trajectory, torques, contact forces, and any impact times and impulses:\n\\[\n\\min\\; \\Phi(x(T),T)+\\int_0^T\n\\ell(x(t),\\tau(t),f(t))\\,dt .\n\\]\nThe running and terminal costs can penalize vault time, torque and torque rate, momentum/tracking error, and landing velocity; feasibility must not depend on those penalties.\n\nBetween impacts impose full-body dynamics\n\\[\n\\dot q=N(q)v,\\qquad\nM(q)\\dot v+C(q,v)v+g(q)=S^\\top\\tau+\\sum_iJ_i(q)^\\top f_i,\n\\]\nand define centroidal momentum \\(h=[p^\\top,k^\\top]^\\top=A_G(q)v\\). Its dynamics must simultaneously satisfy\n\\[\n\\dot p=45\\,g_{\\rm vec}+\\sum_i f_i,\\qquad\n\\dot k=\\sum_i(r_i(q)-c(q))\\times f_i ,\n\\]\nwith \\(c(q)\\) the center of mass and \\(g_{\\rm vec}\\) gravitational acceleration. Thus the robot weight at rest is about \\(441.5\\) N; it is **not** a prescribed takeoff force.\n\nFor every candidate floor contact, impose unilateral contact and Coulomb friction:\n\\[\n0\\leq\\phi_i(q)\\ \\perp\\ f_{n,i}\\geq0,\\qquad\n\\|f_{t,i}\\|_2\\leq\\mu_i f_{n,i}.\n\\]\nFor the exact sliding/sticking law, choose \\(f_{t,i}\\) to maximize dissipation over that friction disk:\n\\[\nf_{t,i}\\in\\arg\\min_{\\|\\eta\\|\\leq\\mu_i f_{n,i}}\n                 \\eta^\\top v_{t,i}.\n\\]\nHence sticking permits \\(v_{t,i}=0\\) with force inside the disk; sliding gives\n\\(f_{t,i}=-\\mu_i f_{n,i}v_{t,i}/\\|v_{t,i}\\|\\). At a touchdown \\(t_j\\), permit a velocity jump, not an infinite continuous force:\n\\[\nM(q)(v^+-v^-)=\\sum_{i\\in\\mathcal I_j}J_i(q)^\\top P_i,\\quad\nq^+=q^-,\n\\]\nwith \\(P_{n,i}\\geq0\\), \\(v_{n,i}^+\\geq0\\),\n\\(P_{n,i}v_{n,i}^+=0\\), and a maximum-dissipation friction impulse. This states a plastic-impact model; a different measured restitution law would replace it.\n\nImpose throughout the motion:\n\n- **Obstacle clearance:** for every robot collision primitive \\(B_a(q)\\) and the measured obstacle volume \\(O\\), \\(\\operatorname{dist}(B_a(q),O)\\geq d_{\\rm safe}\\). The obstacle top is at \\(0.9\\) m; its width and pose determine how long clearance must be maintained. Enforce this along the swept motion, not solely at mesh nodes.\n- **Physical limits:** joint position/velocity, torque and torque-rate limits; self-collision limits; feasible contact locations; and any required motor, thermal, and foot center-of-pressure limits.\n- **Vault boundary conditions:** the measured pre-takeoff state; no floor contact during the flight interval; clearance of the entire robot while crossing; and a reachable, nonpenetrating landing with bounded impact velocity and a viable post-landing state.\n\nThis is a hybrid mathematical program with complementarity constraints (MPCC). A mesh transcription introduces discretization error, and relaxing complementarity changes the problem; neither should be called an exact solution of the continuous problem.\n\n## 2. 200 Hz whole-body MPC implementation\n\nA practical separation is:\n\n1. **Before the vault**, solve the contact-implicit problem with measured obstacle geometry and friction estimates. Retain a feasible trajectory and its takeoff, flight, touchdown, and recovery portions.\n2. **Every 5 ms**, estimate \\(q,v\\), contacts, and obstacle pose; shift and warm-start a short-horizon nonlinear MPC around that trajectory. Update centroidal momentum, footholds/touchdown timing, clearance, and dynamically feasible torque or force references. Use a fixed iteration/time budget. Accept a new plan only if its residuals and constraint margins pass specified checks.\n3. **Every 5 ms**, solve a whole-body inverse-dynamics QP for commanded torques and accelerations, enforcing measured-contact constraints, friction, actuator limits, and high-priority clearance/landing tasks while tracking the accepted MPC momentum and motion references. During flight, impose no fictitious support forces.\n4. **On a missed deadline or rejected MPC iterate**, execute the last verified plan if its current margins remain valid; otherwise use a prevalidated state-dependent recovery policy. Monitor touchdown and switch to landing stabilization using the measured contact event, not just the nominal clock.\n\nThe full nonconvex contact-implicit MPCC cannot be promised to converge in **5 ms** on unspecified hardware. The defensible 200 Hz claim is a deadline-bounded *controller* that uses a previously feasible vault plan, warm-started receding-horizon updates, a fast whole-body torque QP, and verified fallback behavior. Whether this particular 45 kg humanoid can clear \\(0.9\\) m must be established from its geometry, available joint work/power, friction, obstacle depth, and landing viability—not mass alone."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete 3-stage synthetic self-distillation and iterative rejection-sampling pipeline to transfer multi-step mathematical and coding reasoning from our licensed 400B internal teacher model into a 7B student model using 100% synthetic trajectories. Provide exact loss formulations, filtering thresholds, temperature schedules, and stage transitions."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_self_distill_400b_7b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-04190",
+      "started_order": 11953,
+      "ended_order": 12108
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04190",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2201,
+      "output_tokens_details": {
+        "reasoning_tokens": 269
+      },
+      "total_tokens": 2269
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a concrete **starting recipe**, not a claim that these thresholds are universally optimal. It assumes the teacher and student may be used for training, the prompts are licensed or internally authored, and you have reliable math and code verifiers. Keep a held-out synthetic evaluation set that is never used for training.\n\n## Shared setup\n\nCreate task families for arithmetic, algebra, geometry, probability, proof-style problems, algorithms, debugging, and code generation. Split by *problem template and source*, not merely by paraphrase, so near-duplicates do not leak into evaluation.\n\nFor every example, store the prompt \\(x\\), a worked trajectory \\(z\\), final answer \\(y\\), task type, verifier result, and generation metadata. Use a consistent format with explicit final-answer and code blocks. Strip hidden chain-of-thought from evaluation prompts; train only on trajectories deliberately generated for this purpose.\n\nUse these common checks:\n\n- **Math:** exact or symbolic answer equivalence where possible; otherwise a task-specific checker. For proofs or open-ended derivations, require a verifier rubric plus agreement from two independently sampled teacher solutions.\n- **Code:** run unit tests in a sandbox with network disabled, resource limits, and a fixed timeout. Include public tests and internally generated edge cases.\n- **Trajectory quality:** reject malformed output, unsupported answer claims, or solutions that fail a verifier. Do not treat teacher confidence alone as correctness.\n\nLet \\(z=(z_1,\\ldots,z_T)\\) be the generated trajectory, and let \\(M\\) mask padding and any tokens excluded from loss. The token-normalized supervised loss is\n\n\\[\nL_{\\mathrm{SFT}}(\\theta)\n= -\\frac{\\sum_t M_t\\log p_\\theta(z_t\\mid x,z_{<t})}{\\sum_t M_t}.\n\\]\n\nIf teacher logits are available, use temperature-scaled distillation on the same positions:\n\n\\[\nL_{\\mathrm{KD}}(\\theta)\n= \\frac{\\tau^2}{\\sum_t M_t}\n\\sum_t M_t\\,\n\\mathrm{KL}\\!\\left(\n\\mathrm{softmax}(a_t^{T}/\\tau)\n\\;\\|\\;\n\\mathrm{softmax}(a_t^{S}/\\tau)\n\\right),\n\\]\n\nwhere \\(a^T,a^S\\) are teacher and student logits. If logits are unavailable, omit this term; do not approximate it with teacher-written text.\n\n## Stage 1 — Teacher-generated supervised bootstrap\n\n**Purpose:** establish basic task competence and the output format.\n\n1. Generate **1.0 million candidate trajectories** from the teacher, stratified equally across math and coding, then balanced across task families. Use 70% straightforward, 25% medium, and 5% hard prompts.\n2. Sample with teacher temperature **0.7** and top-\\(p=0.95\\). Generate up to two trajectories per prompt where feasible.\n3. Retain a candidate only if:\n   - it parses correctly;\n   - its final answer passes the task verifier;\n   - code passes all required tests and stays within limits; and\n   - for proof-style or otherwise non-automatically-checkable items, two independent teacher samples agree on the conclusion and a rubric check finds no critical gap.\n4. Deduplicate by normalized prompt and solution; cap any one template family at 0.5% of the retained set. Target **300,000–500,000 retained examples**. If verification leaves fewer than 300,000, generate more candidates rather than relaxing correctness checks.\n5. Train the student for **2 epochs** over retained trajectories. Use \\(L=L_{\\mathrm{SFT}}\\), or \\(L=0.8L_{\\mathrm{SFT}}+0.2L_{\\mathrm{KD}}\\) if logits are available. Use a context length sufficient for the 99th percentile of retained solutions; truncate only with a deliberate chunking scheme.\n\n**Stage transition:** proceed after two epochs or when held-out exact-answer accuracy improves by less than 0.5 percentage points over 2,000 optimizer steps, whichever comes first. Do not transition if code execution or formatting regressions appear.\n\n## Stage 2 — Student proposals, teacher correction, and rejection sampling\n\n**Purpose:** expose the student to prompts near its current capability boundary while retaining verified targets.\n\n1. Build **200,000 prompts**: 50% fresh licensed/internal prompts, 30% held-out-style template variants, and 20% student failure cases mined from a separate development set. Do not train on the evaluation set.\n2. For each prompt, sample **8 student candidates** at temperature **0.8**, top-\\(p=0.95\\). Run the verifiers on all candidates.\n3. Apply rejection sampling:\n   - Keep a candidate only if it passes the relevant verifier and satisfies the format checks.\n   - For code, require all hidden and public tests to pass, with no timeout or resource violation.\n   - For math, require exact/symbolic equivalence or the appropriate checker.\n   - For non-automatically-checkable reasoning, require agreement between the candidate and a fresh teacher solution, plus a rubric pass.\n4. For prompts with **no passing student candidate**, ask the teacher to solve the prompt at temperature **0.4**. Verify the teacher result with the same checks; discard it if it fails. For prompts with at least one passing student candidate, use the shortest passing candidate unless a teacher-generated solution is materially clearer and also verified.\n5. Retain at most **2 trajectories per prompt**, and cap each task family at its planned share. Target **150,000 verified trajectories**; generate additional prompts if needed rather than lowering the acceptance bar.\n\nTrain for **1 epoch** on a mixture of **70% Stage 2 trajectories and 30% Stage 1 replay**. Use\n\n\\[\nL = 0.8L_{\\mathrm{SFT}}+0.2L_{\\mathrm{KD}}\n\\]\n\nwhen teacher logits are available; otherwise use \\(L=L_{\\mathrm{SFT}}\\). Optionally add a final-answer loss, with weight 0.2, on the answer span only; normalize it separately so it does not overwhelm the trajectory loss.\n\n**Stage transition:** proceed when the student’s verified pass rate on a fresh development set improves by at least 2 percentage points over its Stage 1 checkpoint, or after one epoch if it does not. If it does not improve, inspect task-specific failures and regenerate targeted prompts; do not simply increase sampling temperature or accept unverified outputs.\n\n## Stage 3 — Iterative self-distillation with verified selection\n\n**Purpose:** increase student coverage and reduce dependence on teacher-written trajectories without turning model agreement into a substitute for correctness.\n\nRun **two iterations**. At the start of each iteration, freeze a student snapshot for generation.\n\n1. Generate **250,000 fresh prompts per iteration**, with 40% new prompts, 40% targeted variants of development failures, and 20% compositional or longer-horizon tasks.\n2. Sample **16 student candidates per prompt** at temperature **0.9**, top-\\(p=0.95\\). Use temperature **0.7** for code that is brittle under sampling; retain the same verifiers.\n3. Reject all failing candidates. Among passing candidates, rank by verifier outcome first, then by a deterministic quality score: concise complete solution, no unsupported claims, and correct requested format. Keep at most **one** candidate per prompt.\n4. For prompts with no passing student candidate, obtain up to **2 teacher candidates** at temperature **0.3** and verify them. If neither passes, discard that prompt for this iteration.\n5. Keep the final dataset at **50% Stage 3 accepted student trajectories, 30% verified teacher fallback trajectories, and 20% Stage 1/2 replay**. If there are not enough accepted student trajectories, reduce the total dataset size; do not fill the quota with unverified samples.\n\nTrain **1 epoch per iteration**. Use \\(L_{\\mathrm{SFT}}\\) on the accepted trajectory. If teacher logits are available, apply \\(L_{\\mathrm{KD}}\\) only to the teacher-fallback portion, with \\(\\tau=2\\) and total loss \\(L=0.9L_{\\mathrm{SFT}}+0.1L_{\\mathrm{KD}}\\). This prevents the student’s own sampled text from being mistaken for a privileged soft target.\n\n**Stop after two iterations** unless a fresh held-out synthetic evaluation shows continued gains without a rise in verifier failures. If extending, repeat the same procedure with a new frozen snapshot and fresh prompts; never train on evaluation examples.\n\n## Operational acceptance and monitoring\n\nReport results separately for math and coding: verifier pass rate, exact-answer accuracy, code test pass rate, formatting validity, and performance by difficulty. Also measure duplicate rates and the fraction of examples sourced from teacher fallback. A reasonable launch gate is **≥99% format validity**, **≥95% verifier success on retained training examples**, and no statistically significant regression on either held-out domain. These are pipeline-quality gates, not claims of general capability.\n\nThe key safeguard is that **rejection is based on external correctness checks whenever possible**. Teacher agreement is only a fallback for tasks lacking automatic verification, and student self-consistency alone should never certify a trajectory."
+          }
+        ]
+      }
+    ]
+  }
+}

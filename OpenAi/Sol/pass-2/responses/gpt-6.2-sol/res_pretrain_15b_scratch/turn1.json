@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-11185",
+      "started_order": 2037,
+      "ended_order": 2100
+    }
+  ],
+  "response": {
+    "id": "release-receipt-11185",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1979,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 2049
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use a **1.487B-parameter decoder-only Transformer**, a **65,536-token byte-fallback BPE tokenizer**, and **three passes over the training corpus**. Train with a peak learning rate of **\\(3\\times10^{-4}\\)**, ramp the global batch from **262,144 to 2,097,152 tokens**, and start the cosine decay after **43.2B tokens** of a nominal 54B-token run.\n\nThis is a concrete starting recipe, not a claim of optimal hyperparameters. The 54B budget assumes that **18B is the training-token count after deduplication, holdout, and retokenization**. If 18B is your current count under another tokenizer, measure the new count before setting the schedule.\n\n### 1. Corpus and tokenizer\n\n- **Split before fitting the tokenizer.** Group original filings, amendments, and near duplicates before assigning splits. Use a publication-date cutoff for the primary validation and test sets, and keep a separate issuer-disjoint evaluation set. Use the date the filing became public, not the fiscal period end.\n- **Clean and deduplicate.** Strip HTML navigation and viewer chrome. Retain headings, table rows, units, signs, decimal points, dates, and identifiers. Remove exact duplicate documents and repeated boilerplate blocks; preserve amendments that change figures or disclosures.\n- **Fit SentencePiece BPE from scratch:** vocab size **65,536 including special tokens**, `byte_fallback=true`, `character_coverage=1.0`, identity normalization, `remove_extra_whitespaces=false`, and `add_dummy_prefix=false`. Reserve `<unk>`, `<s>`, `</s>`, and `<pad>`. Fit on a seeded **10 GB** sample of cleaned training text stratified by filing type, year, and prose/table content. Preserve row boundaries in the text representation and verify encode/decode round trips on tables before freezing the tokenizer.\n- **Pack to 4,096 tokens.** Split long filings preferentially at section boundaries; split oversized sections at the context limit. Pack segments with block-diagonal causal attention and reset positions at segment boundaries. Score next-token targets only within segments, not across unrelated filings.\n\n### 2. Model\n\n| Setting | Value |\n|---|---:|\n| Transformer blocks | 30 |\n| Model width | 2,048 |\n| Query heads / key-value heads | 16 / 4 |\n| Head dimension | 128 |\n| Feed-forward layer | SwiGLU, intermediate width 5,632 |\n| Normalization | Pre-RMSNorm, epsilon \\(10^{-5}\\), plus final RMSNorm |\n| Position encoding | RoPE, base 10,000 |\n| Context length | 4,096 |\n| Embeddings and LM head | Tied |\n| Linear biases / dropout | None / 0 |\n| Trainable parameters | **1,487,005,696** |\n\nInitialize weight matrices from \\(\\mathcal N(0,0.02^2)\\), except the attention output and MLP down projections, which use standard deviation \\(0.02/\\sqrt{60}\\). Initialize RMSNorm scales to one. Train all weights from scratch with causal next-token cross-entropy.\n\n### 3. Optimizer, batch ramp, and WSD schedule\n\nUse **AdamW** with \\(\\beta_1=0.9\\), \\(\\beta_2=0.95\\), \\(\\epsilon=10^{-8}\\), and **weight decay 0.10** on weight matrices, including the tied embedding matrix. Exclude RMSNorm scales from decay. Clip the global gradient norm to **1.0** after accumulation and before the optimizer update. Use BF16 compute with FP32 optimizer states, and normalize accumulated loss by the total number of valid target tokens rather than averaging per-microbatch means.\n\n| Optimizer updates, 1-indexed | Global batch, packed tokens | 4,096-token sequences |\n|---|---:|---:|\n| 1–512 | 262,144 | 64 |\n| 513–1,024 | 524,288 | 128 |\n| 1,025–2,048 | 1,048,576 | 256 |\n| 2,049 onward | 2,097,152 | 512 |\n\nWith 64 data-parallel replicas and one sequence per replica per microstep, the accumulation counts are **1, 2, 4, and 8**. If your parallel layout differs, preserve the global batch sizes rather than the accumulation counts.\n\nDrive the **warmup–stable–decay (WSD)** schedule by cumulative non-padding input tokens at the end of each update:\n\n| Phase | Nominal token interval | Learning rate |\n|---|---:|---|\n| Warmup | 0–0.5B | Linear from 0 to \\(3\\times10^{-4}\\) |\n| Stable | 0.5B–43.2B | \\(3\\times10^{-4}\\) |\n| Decay | 43.2B–54.0B | Cosine from \\(3\\times10^{-4}\\) to \\(3\\times10^{-5}\\) |\n\nIf the measured corpus is \\(N\\) tokens, use boundaries of \\(0.5\\text{B}\\times N/18\\text{B}\\), \\(2.4N\\), and \\(3N\\). Keep the batch ramp in optimizer updates. Allow a short final batch or mask extra slots so the run ends after the third pass without counting padding or carrying data into a fourth pass.\n\n### 4. Three-pass curriculum\n\nPartition the retained training segments into three disjoint buckets: **prose** (business descriptions, risk factors, MD&A), **statements and notes** (tables, footnotes, accounting policies), and **other filing text** (exhibits and remaining material). Shuffle each bucket independently on every pass. Visit every segment once per pass; the curriculum changes ordering, not exposure.\n\n| Pass | Ordering |\n|---|---|\n| **1: 0–\\(N\\)** | For the first half, draw buckets in proportion to their remaining token counts, but give prose **2×** weight. For the second half, sample by remaining token counts with no multiplier. |\n| **2: \\(N\\)–\\(2N\\)** | Shuffle all segments together with no bucket weighting. |\n| **3: \\(2N\\)–\\(3N\\)** | For the first half, weight statements and notes **2×** by the same rule. For the second half, sample by remaining token counts with no multiplier. |\n\nCheckpoint every **1B tokens** and at pass boundaries. Track held-out loss by filing type and by prose versus tables, plus exact-match probes for **value, sign, unit, and period** on unseen filings. Save the final checkpoint, but select the release checkpoint on validation results: lower aggregate loss is not a win if the model gets worse at reading the numbers."
+          }
+        ]
+      }
+    ]
+  }
+}

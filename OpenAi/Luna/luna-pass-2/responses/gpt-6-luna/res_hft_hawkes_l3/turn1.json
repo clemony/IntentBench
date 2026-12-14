@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the complete mathematical specification and Python research prototype for a high-frequency equity alpha signal combining multi-level L3 order-book imbalance with a mutually-exciting bivariate Hawkes process for market-order arrivals (buy/sell intensity decay kernels, MLE parameter estimation, and 50ms mid-price return predictor)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_hft_hawkes_l3",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13114",
+      "started_order": 12083,
+      "ended_order": 12238
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13114",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 3649,
+      "output_tokens_details": {
+        "reasoning_tokens": 491
+      },
+      "total_tokens": 3717
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## 1. Mathematical specification\n\nLet \\(N_b(t)\\) and \\(N_s(t)\\) count aggressive buy- and sell-initiated market orders. Write their event types as \\(e_k\\in\\{b,s\\}\\) at times \\(t_k\\), measured in seconds on a fixed exchange-time clock. A bivariate Hawkes model specifies their conditional intensities as\n\n\\[\n\\lambda_i(t)\n=\n\\mu_i+\n\\sum_{j\\in\\{b,s\\}}\n\\int_{(-\\infty,t)}\n\\alpha_{ij}e^{-\\beta_i(t-u)}\\,dN_j(u),\n\\qquad i\\in\\{b,s\\}.\n\\]\n\nHere \\(\\mu_i>0\\) is the baseline intensity; \\(\\alpha_{ij}\\geq0\\) is the excitation of type \\(i\\) from an event of type \\(j\\); and \\(\\beta_i>0\\) is the decay rate for the intensity of type \\(i\\). Thus \\(\\alpha_{bs}\\), for example, measures how a sell event affects subsequent buy intensity. The integrated kernel is \\(\\alpha_{ij}/\\beta_i\\). A sufficient stationarity condition is\n\n\\[\n\\rho(K)<1,\\qquad K_{ij}=\\frac{\\alpha_{ij}}{\\beta_i},\n\\]\n\nwhere \\(\\rho\\) is spectral radius.\n\n### Likelihood and estimation\n\nFor event history \\(\\{(t_k,e_k)\\}_{k=1}^n\\) observed on \\([0,T]\\), the log-likelihood is\n\n\\[\n\\ell(\\theta)\n=\n\\sum_{k=1}^{n}\\log \\lambda_{e_k}(t_k)\n-\n\\sum_{i\\in\\{b,s\\}}\\int_0^T\\lambda_i(t)\\,dt.\n\\]\n\nWith the exponential kernels above,\n\n\\[\n\\int_0^T\\lambda_i(t)\\,dt\n=\n\\mu_iT+\n\\sum_{k=1}^n\n\\frac{\\alpha_{i,e_k}}{\\beta_i}\n\\left(1-e^{-\\beta_i(T-t_k)}\\right).\n\\]\n\nEstimate parameters by maximizing this likelihood, subject to positivity and stability. The prototype below uses log-parameters for positivity and a penalty for violating the stability condition. In production, use multiple initializations and inspect convergence and residual diagnostics.\n\n### Multi-level L3 imbalance\n\nAt a book snapshot time \\(t\\), aggregate resting L3 orders into bid and ask quantities \\(q^b_\\ell(t)\\) and \\(q^a_\\ell(t)\\) at level \\(\\ell\\), using the exchange’s price-level or distance-from-touch convention consistently. A weighted multi-level imbalance is\n\n\\[\nI_L(t)=\n\\frac{\\sum_{\\ell=1}^L w_\\ell q^b_\\ell(t)\n      -\\sum_{\\ell=1}^L w_\\ell q^a_\\ell(t)}\n     {\\sum_{\\ell=1}^L w_\\ell q^b_\\ell(t)\n      +\\sum_{\\ell=1}^L w_\\ell q^a_\\ell(t)+\\varepsilon},\n\\qquad\nw_\\ell=e^{-\\gamma(\\ell-1)}.\n\\]\n\nThis lies approximately in \\([-1,1]\\). Orders should be reconstructed from sequenced add, modify, and cancel messages; snapshots must use only messages available by the prediction time.\n\n### 50 ms predictor\n\nGiven the fitted parameters and the current Hawkes state, compute the expected buy and sell counts over horizon \\(h=0.05\\) seconds:\n\n\\[\nm_i(t,h)=\n\\mathbb{E}\\left[N_i(t+h)-N_i(t)\\mid\\mathcal{F}_t\\right].\n\\]\n\nA simple order-flow forecast is \\(F_h=m_b-m_s\\). Combine it with imbalance as a short-horizon return predictor:\n\n\\[\n\\widehat r_{50\\text{ms}}(t)\n=\nc_0+c_I\\,\\widetilde I_L(t)+c_F\\,\\widetilde F_h(t),\n\\]\n\nwhere the tildes denote scaling estimated on training data only. Estimate \\(c_0,c_I,c_F\\) on past data against the future mid-price return\n\\[\nr_{50\\text{ms}}(t)=\n\\log M(t+h)-\\log M(t),\n\\]\nusing time-ordered, leakage-free training and validation. The Hawkes model supplies a forecast of market-order arrivals, not by itself a calibrated return forecast.\n\n## 2. Python research prototype\n\nThe code assumes event times are sorted, expressed in seconds, and measured from the beginning of the fitting window. Event labels are `0` for buys and `1` for sells. It uses a common exponential decay rate per target intensity.\n\n```python\nfrom dataclasses import dataclass\nimport numpy as np\nfrom scipy.optimize import minimize\nfrom scipy.linalg import expm\n\n\n@dataclass\nclass HawkesFit:\n    mu: np.ndarray       # shape (2,)\n    alpha: np.ndarray    # alpha[i, j]: excitation of i from event j\n    beta: np.ndarray     # shape (2,)\n    success: bool\n    loglik: float\n\n    @property\n    def branching_matrix(self):\n        return self.alpha / self.beta[:, None]\n\n    @property\n    def spectral_radius(self):\n        return float(max(abs(np.linalg.eigvals(self.branching_matrix))))\n\n\ndef unpack_params(x):\n    \"\"\"Unconstrained vector -> positive Hawkes parameters.\"\"\"\n    p = np.exp(np.clip(x, -30.0, 30.0))\n    mu = p[:2]\n    alpha = p[2:6].reshape(2, 2)\n    beta = p[6:8]\n    return mu, alpha, beta\n\n\ndef hawkes_loglik(times, labels, T, mu, alpha, beta):\n    \"\"\"Exact negative log-likelihood for a two-dimensional exponential Hawkes model.\"\"\"\n    times = np.asarray(times, dtype=float)\n    labels = np.asarray(labels, dtype=int)\n\n    if len(times) != len(labels) or np.any(np.diff(times) < 0):\n        raise ValueError(\"times and labels must have equal length and sorted times\")\n    if np.any((labels < 0) | (labels > 1)) or (len(times) and times[-1] > T):\n        raise ValueError(\"invalid event labels or event outside [0, T]\")\n\n    # x[i] is the current excitation above baseline for intensity i.\n    x = np.zeros(2)\n    last = 0.0\n    log_term = 0.0\n    compensator = 0.0\n\n    for t, event_type in zip(times, labels):\n        dt = t - last\n        decay = np.exp(-beta * dt)\n\n        # Integral of the pre-event excitation over [last, t).\n        compensator += np.sum(x * (1.0 - decay) / beta)\n        x *= decay\n\n        intensity = mu + x\n        log_term += np.log(max(intensity[event_type], 1e-300))\n\n        # Event of type j adds alpha[:, j] to the two intensities.\n        x += alpha[:, event_type]\n        last = t\n\n    dt = T - last\n    compensator += np.sum(x * (1.0 - np.exp(-beta * dt)) / beta)\n    compensator += np.sum(mu) * T\n\n    return log_term - compensator\n\n\ndef fit_bivariate_hawkes(times, labels, T, n_starts=5, seed=0):\n    \"\"\"MLE with positive parameters and a soft penalty for nonstationarity.\"\"\"\n    times = np.asarray(times, dtype=float)\n    labels = np.asarray(labels, dtype=int)\n    rng = np.random.default_rng(seed)\n\n    counts = np.bincount(labels, minlength=2)\n    rate = np.maximum(counts / max(T, 1e-9), 1e-3)\n\n    def objective(x):\n        mu, alpha, beta = unpack_params(x)\n        rho = max(abs(np.linalg.eigvals(alpha / beta[:, None])))\n\n        # Penalize unstable parameter sets; final fit should still be checked.\n        penalty = 1e6 * max(0.0, float(rho) - 0.995) ** 2\n        ll = hawkes_loglik(times, labels, T, mu, alpha, beta)\n        return -ll + penalty\n\n    # Log-space starting values: low initial excitation, several decay scales.\n    starts = []\n    for _ in range(n_starts):\n        mu0 = rate * rng.uniform(0.5, 1.0, size=2)\n        alpha0 = rng.uniform(0.01, 0.15, size=(2, 2))\n        beta0 = rng.uniform(2.0, 30.0, size=2)\n        starts.append(np.log(np.r_[mu0, alpha0.ravel(), beta0]))\n\n    best = None\n    for x0 in starts:\n        res = minimize(objective, x0, method=\"L-BFGS-B\",\n                       options={\"maxiter\": 2000, \"ftol\": 1e-10})\n        if best is None or res.fun < best.fun:\n            best = res\n\n    mu, alpha, beta = unpack_params(best.x)\n    ll = hawkes_loglik(times, labels, T, mu, alpha, beta)\n    return HawkesFit(mu, alpha, beta, bool(best.success), float(ll))\n\n\ndef current_hawkes_state(times, labels, t, fit):\n    \"\"\"Return excitation x(t), with events strictly before t included.\"\"\"\n    x = np.zeros(2)\n    last = 0.0\n    for ti, j in zip(np.asarray(times), np.asarray(labels)):\n        if ti >= t:\n            break\n        x *= np.exp(-fit.beta * (ti - last))\n        x += fit.alpha[:, int(j)]\n        last = ti\n    x *= np.exp(-fit.beta * (t - last))\n    return x\n\n\ndef expected_counts_horizon(times, labels, t, h, fit):\n    \"\"\"\n    Conditional expected counts over [t, t+h], given history through t.\n    Integrates the affine mean-intensity dynamics by a matrix exponential.\n    \"\"\"\n    x0 = current_hawkes_state(times, labels, t, fit)\n    A, beta, mu = fit.alpha, fit.beta, fit.mu\n\n    # For expected excitation x: dx/dt = (A - diag(beta)) x + A mu.\n    G = A - np.diag(beta)\n    aug = np.zeros((5, 5))\n    aug[:2, :2] = G\n    aug[:2, 2] = A @ mu\n    aug[3, :2] = 1.0  # accumulate total expected intensity of component 0\n    aug[4, :2] = 1.0  # replaced below to accumulate componentwise counts\n\n    # Use a 4-state system: excitation x and two component count accumulators.\n    aug = np.zeros((4, 4))\n    aug[:2, :2] = G\n    aug[:2, 2] = A @ mu\n    # dC_i/dt = mu_i + x_i\n    aug[2, :2] = [1.0, 0.0]\n    aug[3, :2] = [0.0, 1.0]\n    aug[2, 2] = mu[0]\n    aug[3, 2] = mu[1]\n\n    y0 = np.r_[x0, 1.0, 0.0]  # affine constant is the third state\n    # The final state is the second count accumulator; use separate accumulators\n    # with a constant coordinate. State layout: [x_b, x_s, 1, C_b, C_s]\n    aug = np.zeros((5, 5))\n    aug[:2, :2] = G\n    aug[:2, 2] = A @ mu\n    aug[3, 0] = 1.0\n    aug[3, 2] = mu[0]\n    aug[4, 1] = 1.0\n    aug[4, 2] = mu[1]\n    y0 = np.r_[x0, 1.0, 0.0, 0.0]\n    y1 = expm(aug * h) @ y0\n    return y1[3:5]\n\n\ndef l3_imbalance(bid_qty, ask_qty, gamma=0.7, eps=1e-12):\n    \"\"\"Weighted multi-level imbalance; quantities must be aligned by level.\"\"\"\n    bid_qty = np.asarray(bid_qty, dtype=float)\n    ask_qty = np.asarray(ask_qty, dtype=float)\n    if bid_qty.shape != ask_qty.shape or bid_qty.ndim != 1:\n        raise ValueError(\"bid_qty and ask_qty must be equal-length 1D arrays\")\n    w = np.exp(-gamma * np.arange(len(bid_qty)))\n    bid = np.dot(w, bid_qty)\n    ask = np.dot(w, ask_qty)\n    return (bid - ask) / (bid + ask + eps)\n\n\ndef predictor_features(times, labels, t, h, fit, imbalance):\n    \"\"\"Raw features for a separate, training-only return calibration.\"\"\"\n    counts = expected_counts_horizon(times, labels, t, h, fit)\n    net_flow_forecast = counts[0] - counts[1]\n    return np.array([float(imbalance), float(net_flow_forecast)])\n\n\ndef fit_return_calibration(X, future_returns):\n    \"\"\"\n    OLS calibration with intercept. Fit only on training observations.\n    Standardize features using training data before calling, or add that here.\n    \"\"\"\n    X = np.asarray(X, dtype=float)\n    y = np.asarray(future_returns, dtype=float)\n    design = np.column_stack([np.ones(len(X)), X])\n    coef, *_ = np.linalg.lstsq(design, y, rcond=None)\n    return coef  # [intercept, imbalance coefficient, flow coefficient]\n\n\ndef predict_return(features, coef):\n    return float(np.r_[1.0, np.asarray(features)] @ np.asarray(coef))\n```\n\nThe Hawkes fit should use a specified, causal training window and a clear convention for initialization at its left boundary. The prototype initializes excitation to zero; for rolling fits, either use a warm-up period or initialize from pre-window events. Fit and calibrate using training data only, and evaluate on later, non-overlapping or appropriately embargoed periods. Check convergence, stability, residual time-rescaling diagnostics, sensitivity to event classification, and performance after realistic fees, latency, queue position, and market impact. The code is a research starting point, not a production market-data or execution system."
+          }
+        ]
+      }
+    ]
+  }
+}

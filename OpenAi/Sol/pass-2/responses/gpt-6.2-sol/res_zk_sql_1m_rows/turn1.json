@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete arithmetization, folding-scheme (HyperNova / CCS) circuit architecture, and GPU-accelerated MSM/sumcheck memory layout to generate verifiable zero-knowledge proofs of GROUP BY + SUM SQL aggregations over 1,000,000 rows in under 2 seconds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_zk_sql_1m_rows",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-06045",
+      "started_order": 2101,
+      "ended_order": 2292
+    }
+  ],
+  "response": {
+    "id": "release-receipt-06045",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 67,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 4327,
+      "output_tokens_details": {
+        "reasoning_tokens": 1871
+      },
+      "total_tokens": 4394
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use a **two-phase rational-identity proof**: commit to the table and the claimed `GROUP BY` result, then prove that the input and output have the same count-weighted and value-weighted distributions over keys. This avoids sorting or proving a permutation of the million input rows. Use HyperNova to fold fixed-shape chunks if you need an incrementally maintained proof. If you only need a proof of one completed query, benchmark the unfurled sumcheck first: folding reduces the final verification workload, but does not remove the prover’s row-level work.\n\n**A sub-two-second prover is a benchmark target, not a guarantee.** In particular, a warm GPU proving against a precommitted, device-resident table is a different workload from reading SQL rows, computing the result, committing a fresh table, and producing a standalone recursive ZK proof in two seconds.\n\n## 1. Arithmetization: prove the sums and the set of groups\n\nLet the authenticated input be \\(N=1{,}000{,}000\\) rows \\((k_i,v_i)\\). Let the public result be \\(G\\) pairs \\((g_j,S_j)\\). The verifier checks that output keys are canonically encoded and strictly increasing; there is no in-circuit sort. Start with non-NULL keys and non-NULL signed integer values. Use an injective field encoding for keys, not an unchecked truncation of a string hash. Authenticate the input type and range in the table commitment, or prove them separately. Decode output sums in the signed interval \\([-NB,NB]\\), where \\(|v_i|\\le B\\), and choose a scalar field with characteristic \\(p>2NB\\).\n\nBind the table snapshot, query semantics, row count, and complete claimed output **before** deriving independent Fiat–Shamir challenges \\(\\beta,\\rho\\). Prove\n\\[\n\\sum_{i=0}^{N-1}\\frac{v_i+\\rho}{\\beta-k_i}\n=\n\\sum_{j=0}^{G-1}\\frac{S_j}{\\beta-g_j}\n+\\rho\\sum_{i=0}^{N-1}\\frac{1}{\\beta-k_i}.\n\\]\nThat form does **not** check group membership: the \\(\\rho\\)-terms cancel. The identity to implement is instead\n\\[\n\\boxed{\\quad\n\\sum_{i=0}^{N-1}\\frac{v_i+\\rho}{\\beta-k_i}\n=\n\\sum_{j=0}^{G-1}\\frac{S_j+\\rho C_j}{\\beta-g_j}\n\\quad}\n\\]\nwhere \\(C_j\\) is the claimed count for group \\(j\\). Bind these counts before the challenges, check \\(1\\le C_j\\le N\\), and check \\(\\sum_j C_j=N\\). If counts are not part of the SQL output and must remain private, commit to them before the challenge and prove those checks and the right-hand reduction inside the proof. Do not silently publish them.\n\nThe residue at a key is the error in its sum plus \\(\\rho\\) times the error in its count. A false result can disappear at every residue for at most one \\(\\rho\\); otherwise the nonzero rational function has at most \\(D-1\\) roots away from its poles, where \\(D\\) is the number of distinct keys in the input/output union. The resulting algebraic soundness error is at most \\(D/p\\), apart from pole handling and the proof system’s own soundness error. **The count term is essential:** a sum-only check accepts omission of an input group whose sum is zero.\n\nFor genuine SQL NULL semantics, encode NULL keys as a distinct group key. Track a row count for group presence and a non-NULL count for whether `SUM` returns NULL; omit NULL values from the sum. Use independently randomized coefficients for the two counts and the sum. Treat that as a separate circuit configuration and benchmark.\n\n## 2. CCS layout and HyperNova folding\n\nUse **62 chunks of \\(L=16{,}384\\) row slots**. The last chunk has 576 active rows; constrain the remaining slots using a public active mask \\(d_i\\). The snapshot commitment must bind the real row count and the chunk ordering.\n\nFor chunk \\(c\\), use authenticated columns \\(k,v\\), post-challenge witness columns \\(u,w\\), and a private scalar \\(r_c\\). The chunk CCS relation is\n\\[\n\\begin{aligned}\n(\\beta-k_i)u_i &= d_i,\\\\\n(v_i+\\rho)u_i &= w_i,\\\\\n\\sum_{i=0}^{L-1}w_i+r_c &= t_c.\n\\end{aligned}\n\\]\nSet padded keys and values to zero, reject \\(\\beta=0\\), and require the inverse relation on all slots. Then padded slots contribute zero. A pole on a real key makes the relation unsatisfiable; account for the negligible honest failure probability rather than allowing a prover-selected challenge retry.\n\nThe first two constraint banks each contain \\(L\\) degree-two rows. The last bank needs one linear row. Implement that row as a GPU reduction, not as a materialized sparse matrix with \\(L\\) entries. Pad the CCS row domain to \\(2^{16}\\), but do not allocate witnesses, bases, or MSM work for zero constraint rows. For an equality-weighted degree-two CCS check, the sumcheck polynomial has individual degree at most three; reserve four field values per round.\n\n**Bind the chunks without revealing their partial sums.** Sample the \\(r_c\\) uniformly subject to \\(\\sum_c r_c=0\\). Expose the masked totals \\(t_c\\), and verify that their sum is the claimed right-hand side. One way to enforce the mask constraint is with scalar Pedersen commitments \\(R_c=\\operatorname{Com}(r_c;s_c)\\), with blindings sampled subject to \\(\\sum_c s_c=0\\), and a check \\(\\sum_cR_c=0\\). The proof must link the opening of each \\(R_c\\) to the scalar actually used in that chunk’s linear row. Independent, unlinked mask commitments do not enforce anything about the CCS witnesses.\n\nAt the commitment interface, enforce the following:\n\n- **Bind \\(k,v\\) to the snapshot.** Use a block-committed witness with authenticated per-column commitments, or prove equality of the relevant linear openings between the snapshot commitments and the CCS witness. Merely subtracting a snapshot commitment from a freely chosen full-witness commitment is not a linkage proof.\n- **Fix the fold shape.** For this query, \\(\\beta,\\rho\\) are fixed across chunks. Carry \\(d\\) and \\(t_c\\) as instance coordinates rather than generating different CCS matrices per chunk. Fold corresponding commitment blocks with the same coefficients, using the same generator basis for a given column and row position across chunks. Bind leaf order and the snapshot/query transcript into the fold.\n- **Use multifolding rather than 62 serial GPU synchronizations.** For example, batch leaves in groups of eight, then merge the resulting linearized instances with a HyperNova variant supporting that arity and instance mix. Keep CCS matrix applications as indexed gathers or reductions. Finish with a decider that checks the accumulated relation and its commitment openings.\n- **Treat zero knowledge as an explicit protocol requirement.** Hiding commitments and masked chunk totals do not make raw sumcheck or folding messages zero knowledge. Use a proven ZK instantiation for the transcripts you expose, or verify private folding transcripts inside a ZK wrapper. Include the actual decider and wrapper, if any, in the timing. A plain IPA opening plus an unmasked sumcheck is not a ZK proof.\n\n## 3. GPU memory and kernel schedule\n\n| Stage | Layout and implementation |\n|---|---|\n| **Field columns** | Device-resident, column-major buffers indexed by `chunk * L + row`; fields in Montgomery form. Store four 64-bit limbs per element in aligned, coalesced loads. The four \\(k,v,u,w\\) columns take about **124 MiB** at padded size. Keep output keys, sums, and optional counts in separate arrays. |\n| **Witness generation** | Form denominators and batch-invert them with tiled prefix/suffix products. Parallelize across tiles; benchmark one inversion per tile against a hierarchical product scan rather than assuming the latter wins. Fuse writes of \\(u,w\\) with per-block partial sums. On the public-count path, compute the RHS using the same inversion kernel when \\(G\\) is large. |\n| **Commitment MSMs** | Keep affine bases resident, indexed by commitment block and row position. Store \\(x\\) and \\(y\\) separately for coalesced point loads. Reuse bases across chunks, but process each chunk as a distinct commitment. Tile signed-window Pippenger over chunks and windows; build block-local bucket partials and merge them in a second pass. Do not allocate a global `chunk × window × bucket` array or rely on atomics into shared hot buckets. Start by sweeping window widths 10–13 for the \\(2^{14}\\)-point chunk MSMs on the actual curve and GPU. |\n| **Sumcheck** | Use compact ping-pong buffers per active multilinear column. Put the next folded variable in the low index bit so pairs are adjacent. For each round, accumulate the four evaluations in registers, reduce to per-block partials, then reduce to the transcript message. After deriving the challenge, fold into the compact buffer of half the length. Generate equality weights and public selectors from indices; do not stream dense CCS matrices. |\n| **Scheduling** | Batch independent chunks at the same round, but respect transcript dependencies within each proof. Keep field and point arrays on-device; move only transcript messages and final outputs across PCIe. Measure CUDA-graph replay or device-side transcript handling against a host round trip per round. Run MSM and sumcheck concurrently only if profiling shows they do not compete for the same bottleneck. |\n\nThe warm-snapshot path introduces about **2.03 million \\(u,w\\) MSM scalar terms** before folding, masking, and the decider. Fresh \\(k,v\\) commitments add another **2.03 million**. These are useful sizing numbers, not throughput predictions. For comparison, reading and compacting four full columns over one complete geometric folding sweep costs roughly **372 MiB** of traffic, before evaluation passes and intermediates. Profile round latency as well as bandwidth: the late rounds have too little work to hide launch and synchronization overhead.\n\n## 4. What I would put under the two-second SLA\n\nFirst benchmark **proof-only latency** on a named GPU and curve with the authenticated snapshot, input columns, and bases resident. Start the timer before binding the claimed output; stop it only when the final independently verifiable ZK proof is serialized. Report p50 and p95 for both small \\(G\\) and near-\\(N\\) groups, and separately account for SQL aggregation, snapshot commitment, and transfer costs. If the verifier receives a million output pairs, reading and hashing that output is itself linear, regardless of how small the proof is.\n\nRun two implementations against the same workload:\n\n1. **One-shot ZK sumcheck:** check the inverse relation and the global weighted reduction directly. This is the baseline for a completed query.\n2. **Chunked HyperNova + ZK decider:** use the CCS above when incremental proving or a folded verification interface is a requirement.\n\nThe decisive measurement is the **full commitment-and-decider path**, not a standalone MSM kernel or a sumcheck microbenchmark. If the folded version misses the target while the one-shot version meets it, use one-shot for interactive queries and reserve folding for the incremental workload."
+          }
+        ]
+      }
+    ]
+  }
+}

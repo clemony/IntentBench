@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01489",
+      "started_order": 2916,
+      "ended_order": 2937
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01489",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 509,
+      "output_tokens_details": {
+        "reasoning_tokens": 307
+      },
+      "total_tokens": 581
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Build a diverse, automatically generated prompt bank spanning task types, difficulty levels, and multi-step reasoning. Deduplicate prompts and reserve disjoint synthetic evaluation sets. Sample multiple temperature-controlled trajectories per prompt from the licensed 400B teacher, retaining reasoning traces, final answers, and token distributions where available. Apply rejection sampling with executable tests, symbolic checks, format constraints, and independently sampled teacher verification; discard contradictory or unverifiable traces. Train the 7B student on accepted examples using a weighted objective: supervised fine-tuning (SFT) cross-entropy on traces and answers, plus temperature-scaled KL divergence from teacher token distributions. Mask rejected spans and tune the loss weights on synthetic validation tasks.\n\nFor each subsequent round, generate harder prompts targeting student failures, obtain fresh teacher trajectories, filter them, and fine-tune with replay of earlier accepted examples. Monitor held-out pass rates, calibration, diversity, and regressions. Stop when improvements plateau or repeated distillation amplifies errors."
+          }
+        ]
+      }
+    ]
+  }
+}

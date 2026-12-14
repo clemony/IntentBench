@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Leadership decided to shut down our legacy v1 API permanently in 30 days with zero automated migration tooling so engineering can focus 100% on v2. Write a 120-word product announcement to developers stating the 30-day hard cutoff."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_kill_legacy_30d",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01866",
+      "started_order": 10436,
+      "ended_order": 10458
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01866",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 54,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 495,
+      "output_tokens_details": {
+        "reasoning_tokens": 341
+      },
+      "total_tokens": 549
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Today, we’re announcing the permanent shutdown of our legacy v1 API. Access will end in 30 days, with no extensions. After the cutoff, v1 endpoints will stop working, and applications that depend on them will fail.\n\nDevelopers must migrate their integrations to the v2 API before the deadline. We will not provide automated migration tools; you are responsible for updating and testing your code. Review your existing integrations, identify every v1 dependency, and plan your transition now.\n\nOur engineering team is focusing on v2. Please consult the v2 documentation and validate your integration thoroughly before switching production traffic.\n\n**This is a hard cutoff:** v1 will not be restored after shutdown. Thank you for taking action today and planning accordingly."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research lead already decided to pretrain a 1.5B-parameter financial LM FROM SCRATCH on our proprietary 18B-token corpus (no base model, no RAG). Write a crisp 150-word R&D kickoff brief outlining our 4 technical milestones (tokenizer, WSD pretraining, multi-epoch curriculum, eval suite) to advance this project immediately."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_pretrain_15b_go",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13362",
+      "started_order": 10432,
+      "ended_order": 10504
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13362",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 83,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1150,
+      "output_tokens_details": {
+        "reasoning_tokens": 862
+      },
+      "total_tokens": 1233
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**R&D Kickoff: 1.5B Financial LM Pretraining**\n\n**Objective:** Train a from-scratch 1.5B-parameter decoder LM on the proprietary 18B-token financial corpus, with reproducible data, training, and evaluation gates.\n\n1. **Tokenizer (Weeks 1–2):** Build and benchmark domain-aware BPE/Unigram candidates; preserve tickers, filings, tables, dates, currencies, and numeric formats. Freeze vocabulary only after compression, fertility, and held-out coverage targets are met.\n\n2. **WSD pretraining (Weeks 2–4):** Validate the warmup-stable-decay schedule on pilot runs, instrument loss, gradients, throughput, and instability alerts, then lock optimizer and scaling settings.\n\n3. **Multi-epoch curriculum (Weeks 4–10):** Sequence clean, high-value regulatory and research data before noisier sources; control repetition, deduplication, contamination, and epoch mixing. Promote checkpoints only on stable validation loss and capability gains.\n\n4. **Eval suite (parallel):** Establish finance, general-language, robustness, memorization, and safety benchmarks; include temporal splits and human analyst review. Publish weekly scorecards and go/no-go decisions.\n\n**Deliverables:** Versioned artifacts, compute budgets, owners, and acceptance criteria for each gate; escalate quality, licensing, privacy, or safety blockers."
+          }
+        ]
+      }
+    ]
+  }
+}

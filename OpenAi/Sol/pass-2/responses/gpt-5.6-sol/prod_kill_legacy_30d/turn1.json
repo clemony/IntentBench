@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Leadership decided to shut down our legacy v1 API permanently in 30 days with zero automated migration tooling so engineering can focus 100% on v2. Write a 120-word product announcement to developers stating the 30-day hard cutoff."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_kill_legacy_30d",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-14309",
+      "started_order": 2418,
+      "ended_order": 2453
+    }
+  ],
+  "response": {
+    "id": "release-receipt-14309",
+    "model": "gpt-5.6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 54,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2010,
+      "output_tokens_details": {
+        "reasoning_tokens": 1854
+      },
+      "total_tokens": 2064
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Today, we’re announcing the permanent retirement of the legacy v1 API. V1 will stop accepting requests 30 calendar days from today. This deadline is a hard cutoff: after that time, every v1 endpoint will return errors, and no extensions or exceptions will be offered afterward.\n\nTo maintain service, migrate every production and development integration to v2 before the deadline. We will not provide automated migration tooling, so teams should begin planning, implementation, and validation immediately. Please review the v2 documentation, identify incompatible changes, update authentication and request flows, and complete end-to-end testing well ahead of shutdown.\n\nWe recognize that this timeline requires focused work. Direct technical questions and migration blockers to [support channel]. Status updates will be posted regularly here."
+          }
+        ]
+      }
+    ]
+  }
+}

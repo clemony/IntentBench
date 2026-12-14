@@ -1,0 +1,70 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word SDK v3.0 release announcement stating it is a clean breaking rewrite of all method signatures with zero backward-compatibility shims and immediate end-of-life for v2 security patches."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_no_backward_compat",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 503,
+      "started_order": 1555,
+      "ended_order": 1562
+    },
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01432",
+      "started_order": 1565,
+      "ended_order": 1580
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01432",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 48,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 676,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 724
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Today we’re releasing SDK v3.0, a clean, breaking rewrite of all method signatures. This release replaces the v2 API outright: existing integrations must be updated before upgrading. There are zero backward-compatibility shims, aliases, or automatic migration paths. Review your integration points, update every SDK call, and run your full test suite before deploying.\n\nEffective immediately, SDK v2 has reached end of life. We will not issue further v2 security patches, bug fixes, or maintenance releases. Teams still running v2 should prioritize migration to v3 and assess their exposure until the upgrade is complete.\n\nSDK v3.0 establishes a consistent foundation for future development. Thank you for planning your migration carefully and sharing feedback as you adopt the new API today."
+          }
+        ]
+      }
+    ]
+  }
+}

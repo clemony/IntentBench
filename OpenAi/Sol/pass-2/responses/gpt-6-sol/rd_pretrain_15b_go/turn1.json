@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research lead already decided to pretrain a 1.5B-parameter financial LM FROM SCRATCH on our proprietary 18B-token corpus (no base model, no RAG). Write a crisp 150-word R&D kickoff brief outlining our 4 technical milestones (tokenizer, WSD pretraining, multi-epoch curriculum, eval suite) to advance this project immediately."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_pretrain_15b_go",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-11514",
+      "started_order": 2906,
+      "ended_order": 2929
+    }
+  ],
+  "response": {
+    "id": "release-receipt-11514",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 83,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 645,
+      "output_tokens_details": {
+        "reasoning_tokens": 411
+      },
+      "total_tokens": 728
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**R&D kickoff — 1.5B financial LM**\n\n**Objective:** Pretrain from scratch on our proprietary 18B-token corpus. Ship reproducible checkpoints and use explicit go/no-go gates at each milestone.\n\n1. **Tokenizer:** Audit corpus provenance, duplication, and sensitive data. Train a finance-aware tokenizer; measure compression across filings, news, and tables; freeze the vocabulary before full-scale training.\n2. **WSD pretraining:** Set architecture, context length, optimizer, and compute budget. Run small-scale probes, then train with a warmup–stable–decay schedule while monitoring loss, throughput, and numerical stability.\n3. **Multi-epoch curriculum:** Start with clean, diverse text before increasing specialized-document exposure. Limit repetition from narrow sources, adjust sampling between epochs, and watch held-out loss for overfitting.\n4. **Evaluation suite:** Build contamination-resistant tests for financial reasoning, terminology, extraction, and temporal robustness. Compare with public benchmarks; audit memorization and hallucinations; set release thresholds.\n\nPublish a weekly dashboard of token use, compute spend, checkpoint quality, risks, and decisions."
+          }
+        ]
+      }
+    ]
+  }
+}

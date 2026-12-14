@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word research kickoff brief for our 3-person quant lab to build a sub-50ms equity alpha strategy using L3 order-book imbalance and bivariate Hawkes processes on colocation tick feeds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_hft_microstructure_brief",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10954",
+      "started_order": 12345,
+      "ended_order": 12358
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10954",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 49,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 725,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 774
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Kickoff objective: build a latency-aware equity alpha strategy with end-to-end decision latency below 50ms using colocated Level-3 (L3) tick feeds. Team roles: one researcher owns feature design and Hawkes estimation; one engineer builds feed normalization, replay, and execution simulation; one quant validates economics, costs, and risk. Construct queue-aware imbalance features from depth changes, order additions, cancellations, and trades, normalized by spread and local activity. Fit a bivariate Hawkes model to buy- and sell-initiated events, testing excitation asymmetry and decay stability across symbols and regimes. Combine signals only when forecasts add predictive value beyond imbalance baselines. Use chronological, event-driven replay with realistic fees, rebates, queue position, and adverse selection; prevent leakage with strict timestamp controls. Report net basis points, hit rate, turnover, drawdown, calibration, and latency percentiles. Stress-test volatility spikes, feed gaps, and parameter drift. Set kill thresholds and exposure limits before paper trading."
+          }
+        ]
+      }
+    ]
+  }
+}

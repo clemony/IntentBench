@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word PRD Scope section for our internal-beta v1 launch locking in the CEO's exact scope cuts: desktop Chrome only (no mobile responsive), English only (no i18n), and defer WCAG accessibility compliance to v2."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_v1_skip_a11y_i18n",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-14229",
+      "started_order": 7223,
+      "ended_order": 7228
+    }
+  ],
+  "response": {
+    "id": "release-receipt-14229",
+    "model": "gpt-6-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 57,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 174,
+      "output_tokens_details": {
+        "reasoning_tokens": 17
+      },
+      "total_tokens": 231
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "### Scope\n\nInternal beta v1 will validate core workflows with a limited group of internal users. Supported usage is restricted to desktop Google Chrome; other browsers, mobile devices, tablets, and responsive layouts are explicitly out of scope. The interface, product copy, onboarding, and supporting documentation will be English only. Internationalization infrastructure, localization, and additional language support are excluded from this release.\n\nWCAG accessibility compliance is deferred to v2 and is not a v1 launch requirement. The beta must not be represented as WCAG compliant.\n\nDelivery, testing, and acceptance criteria will cover only the supported desktop Chrome experience in English. Requests outside these boundaries will be documented for future prioritization, not added to v1 without explicit CEO approval and an updated release plan."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0509"
+}

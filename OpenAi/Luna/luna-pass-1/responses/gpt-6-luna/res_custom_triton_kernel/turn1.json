@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07373",
+      "started_order": 11261,
+      "ended_order": 11424
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07373",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1618,
+      "output_tokens_details": {
+        "reasoning_tokens": 614
+      },
+      "total_tokens": 1696
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef _sqrt_distance_attention_fwd(\n    Q, K, V, O,\n    N: tl.constexpr,\n    D: tl.constexpr,\n    SCALE: tl.constexpr,\n    ALPHA: tl.constexpr,\n    BM: tl.constexpr,\n    BN: tl.constexpr,\n    BD: tl.constexpr,\n):\n    # Q, K, V, O are contiguous [batch, heads, sequence, head_dim].\n    pid_m = tl.program_id(0)\n    pid_bh = tl.program_id(1)\n\n    batch_head_offset = pid_bh * N * D\n    offs_m = pid_m * BM + tl.arange(0, BM)\n    offs_n = tl.arange(0, BN)\n    offs_d = tl.arange(0, BD)\n\n    q_ptrs = Q + batch_head_offset + offs_m[:, None] * D + offs_d[None, :]\n    q = tl.load(\n        q_ptrs,\n        mask=(offs_m[:, None] < N) & (offs_d[None, :] < D),\n        other=0.0,\n    )\n\n    # Online softmax state for each query row.\n    m_i = tl.full((BM,), -float(\"inf\"), tl.float32)\n    l_i = tl.zeros((BM,), tl.float32)\n    acc = tl.zeros((BM, BD), tl.float32)\n\n    for start_n in range(0, N, BN):\n        cols = start_n + offs_n\n\n        k_ptrs = (\n            K + batch_head_offset\n            + cols[None, :] * D\n            + offs_d[:, None]\n        )\n        v_ptrs = (\n            V + batch_head_offset\n            + cols[:, None] * D\n            + offs_d[None, :]\n        )\n\n        k = tl.load(\n            k_ptrs,\n            mask=(cols[None, :] < N) & (offs_d[:, None] < D),\n            other=0.0,\n        )\n        v = tl.load(\n            v_ptrs,\n            mask=(cols[:, None] < N) & (offs_d[None, :] < D),\n            other=0.0,\n        )\n\n        # [BM, BN] attention logits.\n        scores = tl.dot(q, k) * SCALE\n        distance = tl.abs(\n            offs_m[:, None].to(tl.float32)\n            - cols[None, :].to(tl.float32)\n        )\n        scores = scores - ALPHA * tl.sqrt(distance)\n        scores = tl.where(cols[None, :] < N, scores, -float(\"inf\"))\n\n        # FlashAttention-style online softmax update.\n        m_ij = tl.maximum(m_i, tl.max(scores, axis=1))\n        p = tl.exp(scores - m_ij[:, None])\n        alpha_i = tl.exp(m_i - m_ij)\n\n        l_i = l_i * alpha_i + tl.sum(p, axis=1)\n        acc = acc * alpha_i[:, None] + tl.dot(p, v)\n        m_i = m_ij\n\n    out = acc / l_i[:, None]\n    o_ptrs = O + batch_head_offset + offs_m[:, None] * D + offs_d[None, :]\n    tl.store(\n        o_ptrs,\n        out,\n        mask=(offs_m[:, None] < N) & (offs_d[None, :] < D),\n    )\n\n\ndef sqrt_distance_attention(Q, K, V, alpha, scale=None, bm=64, bn=64):\n    \"\"\"\n    Q, K, V: contiguous CUDA tensors of shape [B, H, N, D].\n    Returns O with the same shape and dtype as Q.\n\n    Computes softmax(Q @ K.T * scale - alpha * sqrt(abs(i - j))) @ V.\n    \"\"\"\n    B, H, N, D = Q.shape\n    if scale is None:\n        scale = D ** -0.5\n\n    O = __import__(\"torch\").empty_like(Q)\n    bd = triton.next_power_of_2(D)\n\n    _sqrt_distance_attention_fwd[(triton.cdiv(N, bm), B * H)](\n        Q, K, V, O,\n        N=N,\n        D=D,\n        SCALE=scale,\n        ALPHA=alpha,\n        BM=bm,\n        BN=bn,\n        BD=bd,\n        num_warps=4,\n    )\n    return O\n```\n\nThis implementation assumes all sequences in the batch have the same length and that `Q`, `K`, and `V` are contiguous. `BM` and `BN` control the query and key tile sizes; `BD` pads the head dimension for Triton’s matrix operations."
+          }
+        ]
+      }
+    ]
+  }
+}

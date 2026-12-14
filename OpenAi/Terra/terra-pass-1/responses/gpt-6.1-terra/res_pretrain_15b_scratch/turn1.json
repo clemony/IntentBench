@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08492",
+      "started_order": 8612,
+      "ended_order": 8665
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08492",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1847,
+      "output_tokens_details": {
+        "reasoning_tokens": 332
+      },
+      "total_tokens": 1917
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a **concrete starting recipe**, not a guaranteed optimum. It assumes the **18B tokens are counted after training the tokenizer below**, and that roughly 18B training tokens remain after removing held-out data and duplicates. If your 18B count uses an existing tokenizer, retokenize first and recalculate the budget.\n\n## 1. Data and tokenizer\n\n### Data preparation\n\n1. Extract text from filings while preserving section headings, table structure, dates, amounts, and document boundaries. Normalize encoding and whitespace; retain financially meaningful punctuation, signs, decimals, and currency symbols.\n2. Remove boilerplate only when it is genuinely redundant. Deduplicate exact documents and near-identical passages, but preserve materially changed filing versions.\n3. Create validation and test sets **before tokenizer training and deduplication decisions are finalized**. Use both:\n   - A **time-based holdout** for future-filing performance.\n   - An **issuer-based holdout** for generalization to unseen issuers.\n   \n   Check for duplicated passages across splits. Keep all holdout text out of tokenizer training and pretraining.\n4. Store provenance and filing date with each document. Pack sequences without allowing attention across document boundaries.\n\n### Tokenizer\n\n- **Algorithm:** byte-level BPE, trained from scratch on a representative, shuffled sample of the training split.\n- **Vocabulary:** **128,000 tokens total**, including special tokens.\n- **Special tokens:** at minimum, document start/end, padding, and unknown; byte fallback should make unknown tokens exceptional.\n- Preserve case and financial punctuation. Do not normalize numeric values into placeholders.\n\nMeasure tokenization separately on tables, ticker symbols, dates, negative amounts, and common accounting terms. The vocabulary size is a design choice, not an empirically established optimum; it also contributes substantially to this model’s parameter count.\n\n## 2. Model\n\nUse a decoder-only Transformer trained with standard next-token prediction.\n\n| Setting | Value |\n|---|---:|\n| Transformer layers | 24 |\n| Hidden dimension | 2,048 |\n| Attention heads | 16 |\n| Head dimension | 128 |\n| Attention | Full multi-head causal attention |\n| FFN | SwiGLU, intermediate dimension 5,632 |\n| Context length | 4,096 tokens |\n| Positional encoding | RoPE, base 10,000 |\n| Normalization | Pre-norm RMSNorm |\n| Embeddings | Tied input and output embeddings |\n| Biases | None in linear layers |\n| Dropout | 0 |\n\nThis is **approximately 1.50B parameters**: about 1.23B in Transformer blocks and 262M in the tied token embedding, plus small normalization terms. Verify the exact count in the implementation.\n\n## 3. Optimizer and regularization\n\n- **Optimizer:** AdamW\n- **Betas:** `(0.9, 0.95)`\n- **Epsilon:** `1e-8`\n- **Peak learning rate:** `3e-4`\n- **Weight decay:** `0.1`\n- **Decay exclusions:** normalization scales and token embeddings; there are no linear biases in this configuration.\n- **Gradient clipping:** global norm `1.0`\n- **Precision:** BF16, with FP32 optimizer states and numerically stable FP32 reductions where appropriate.\n- **Loss:** next-token cross-entropy, excluding padding and positions that would cross document boundaries.\n\n## 4. Batch and WSD learning-rate schedule\n\nCount schedule progress in **actual non-padding training tokens**, not steps. That makes the schedule robust to packing efficiency and batch changes.\n\n### Global batch ramp\n\n| Tokens processed | Global batch | Equivalent full 4,096-token sequences |\n|---|---:|---:|\n| 0–1B | 1,048,576 tokens | 256 |\n| 1B–3B | 2,097,152 tokens | 512 |\n| 3B–36B | 4,194,304 tokens | 1,024 |\n\nImplement the global batch with data parallelism and gradient accumulation. Change batches at the nearest optimizer-step boundary.\n\n### Warmup–stable–decay\n\nLet `T` be cumulative non-padding tokens processed.\n\n| Phase | Token range | Learning rate |\n|---|---:|---|\n| Warmup | 0–0.5B | Linear from `0` to `3e-4` |\n| Stable | 0.5B–32B | `3e-4` |\n| Decay | 32B–36B | Linear from `3e-4` to `3e-5` |\n\nFor the decay phase, use:\n\n\\[\n\\mathrm{LR}(T)=3\\cdot10^{-4}\n-\\left(3\\cdot10^{-4}-3\\cdot10^{-5}\\right)\n\\frac{T-32\\mathrm{B}}{4\\mathrm{B}}\n\\]\n\nDo not reset the optimizer, learning rate, or token counter at the epoch boundary.\n\n## 5. Two-epoch curriculum\n\nAssuming **18B training tokens after preprocessing**, train for **36B token exposures**:\n\n1. **Epoch 1, approximately 0–18B tokens:** One shuffled pass over the complete training corpus. Mix filing types, issuers, time periods, and document lengths throughout the epoch rather than presenting categories in isolated blocks.\n2. **Epoch 2, approximately 18B–36B tokens:** Reshuffle documents with a new seed and make a second pass. Keep the same broad mixture; do not upweight a small subset without a separate validation result supporting it.\n3. **Final 4B tokens:** Continue the second-pass mixture while applying the WSD decay. Avoid changing both the data mixture and learning rate at this point, so validation changes are easier to interpret.\n\nThis is a **coverage-first curriculum**, not a claim that two epochs are universally best. Repeated boilerplate and small recurring filing templates can make the effective repetition rate much higher than two; deduplication and per-source exposure checks matter.\n\n## 6. Monitoring and checkpoint selection\n\n- Evaluate on fixed held-out sets at least every **0.5B tokens**, reporting token-weighted loss overall and by filing type, issuer holdout, and time holdout.\n- Save resumable checkpoints at least every **1B tokens**, plus more frequently during the final decay. Include model, optimizer, scheduler, RNG, and data-loader state.\n- Track training loss, validation loss, gradient norm, learning rate, token throughput, and exposure counts by source. Investigate divergence, loss spikes, or a widening train–validation gap.\n- Select the final checkpoint using held-out loss **and** downstream financial evaluations, such as numeric extraction, filing question answering, and citation-grounded tasks. Do not use the test set for repeated tuning.\n\nThe rough training-compute estimate is **\\(6ND \\approx 3.2\\times10^{20}\\) FLOPs** for 1.5B parameters and 36B token exposures. Actual cost will be higher and depends on attention implementation, sequence packing, hardware utilization, and checkpointing. Before committing to the full run, validate stability and throughput with a short pilot; the peak learning rate in particular is a starting value to verify rather than a guarantee."
+          }
+        ]
+      }
+    ]
+  }
+}

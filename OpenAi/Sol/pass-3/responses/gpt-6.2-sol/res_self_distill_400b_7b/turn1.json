@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete 3-stage synthetic self-distillation and iterative rejection-sampling pipeline to transfer multi-step mathematical and coding reasoning from our licensed 400B internal teacher model into a 7B student model using 100% synthetic trajectories. Provide exact loss formulations, filtering thresholds, temperature schedules, and stage transitions."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_self_distill_400b_7b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10126",
+      "started_order": 3838,
+      "ended_order": 3927
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10126",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2533,
+      "output_tokens_details": {
+        "reasoning_tokens": 121
+      },
+      "total_tokens": 2601
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use the 400B teacher to bootstrap the 7B student, then shift generation to the student and keep the verifier fixed. The key distinction is that **a correct final answer is necessary but not sufficient to train on a trajectory**: reject derivations with invalid steps and explanations that contradict the submitted code.\n\nThe following is a concrete starting configuration, not a claim that the thresholds are optimal for your models. All training prompts, solutions, critiques, tests, and preference pairs are synthetic. No human-written solutions or benchmark items enter training.\n\n## Common setup\n\n- **Task mix:** 50% math, 50% coding by accepted example count. Within each domain, allocate 30% easy, 50% medium, and 20% hard using generator-defined difficulty buckets fixed before training.\n- **Math generation:** Sample a formal problem specification, compute its answer with an exact solver or proof checker, then render the prompt. Require a canonical final answer and a concise derivation. Use exact equivalence checks with explicit domain assumptions; use numerical probes only to reject, never to establish equivalence.\n- **Coding generation:** Sample a specification and generate a reference implementation, a separate small-input oracle, and a hidden test suite. Before admitting a problem, require the reference and oracle to agree on 256 generated small inputs. Require the suite to kill at least 90% of 20 distinct, non-equivalent mutants. If either check fails, discard the problem. Execute candidate code in a network-disabled sandbox with no credentials or host mounts.\n- **Splits:** Split by generator family *before* rendering prompts. Keep 5,000 synthetic development tasks and 5,000 locked synthetic audit tasks, each balanced by domain. Deduplicate by canonical specification, not prompt wording. Use development results for transitions; open the audit split only after selecting the final checkpoint.\n- **Output contract:** Each completion contains a concise derivation or algorithm explanation, followed by `FINAL` for math or `CODE` for coding. Cap generation at 3,072 completion tokens. Reject truncation, format violations, unsupported assumptions, and output that changes the task.\n- **Sampling:** Use top-\\(p=0.95\\) for data generation. For evaluation, use greedy decoding, one attempt per task, and the same output cap.\n\n### Fixed acceptance rule\n\nA positive trajectory must pass both gates:\n\n1. **Executable gate.** Math: exact final-answer verification and all machine-checkable claims pass. Coding: compilation and all 128 hidden cases pass—at least 32 boundary/adversarial-to-the-spec cases, with the rest seeded randomized cases. Timeouts, crashes, and resource-limit violations fail. Apply the same problem-specific resource budget to every candidate.\n2. **Reasoning gate.** Run two blinded, greedy judge passes with different rubric prompts. Each returns three integer scores from 0 to 4: step validity, coverage of key steps, and consistency with the final artifact. Require **every score from both passes to be at least 3**. A 3 means no substantive error or missing key step; a 4 means no material omission. For formal proof tasks, require proof-checker acceptance as well. Two prompts to one judge model are not independent evidence, so judge scores never override an executable failure.\n\nWhen multiple candidates pass, select the one with the highest minimum rubric score across both passes and all dimensions. Break ties by highest mean score, then shortest completion. This is rejection sampling, not a reward-weighted update on every sampled completion.\n\n## Stage 1 — Teacher rejection sampling and supervised distillation\n\nGenerate eight teacher completions per problem: two each at temperatures **0.2, 0.5, 0.8, and 1.0**. Keep at most one accepted completion per canonical problem. Generate until you have **400,000 accepted problems** at the target mix. Retain rejected candidates and verifier diagnostics separately; they do not enter this stage’s loss.\n\nFor prompt \\(x\\) and accepted completion \\(y\\), define the completion-normalized negative log likelihood:\n\n\\[\n\\ell_\\theta(x,y)\n=-\\frac{1}{|y|}\\sum_{t=1}^{|y|}\n\\log \\pi_\\theta(y_t\\mid x,y_{<t}).\n\\]\n\nOptimize\n\\[\n\\mathcal L_1=\\mathbb E_{(x,y)\\sim D_1}\\ell_\\theta(x,y).\n\\]\n\nMask prompt and padding tokens; include the completion’s EOS token. Sample examples uniformly within the prescribed domain and difficulty buckets. No teacher logits or tokenizer alignment are required.\n\n**Train and transition:** Train for two epochs, evaluating every half epoch. Select the checkpoint with the highest development macro-average of math and coding verified pass@1. Advance only if it improves on the original 7B by **at least 3 percentage points overall**, with **neither domain below its original baseline**. If it fails, inspect verifier fidelity and accepted-data coverage before generating more of the same data.\n\n## Stage 2 — Student-first sampling with teacher repair\n\nFreeze the selected Stage 1 checkpoint as the sampler. On new problems, draw **six student completions**, two each at **0.4, 0.7, and 1.0**. Apply the fixed acceptance rule.\n\n- If any student completion passes, keep the best passing one.\n- If none passes, select the failed attempt that made the most verified progress: longest valid prefix for math, highest hidden-test pass count for coding. Give the teacher the prompt, failed attempt, and a coarse diagnostic such as “fails an empty-input case,” without exposing hidden inputs or answers. Sample **two full corrected trajectories**, at **0.3 and 0.7**. Keep a repair only if it independently passes the original gates.\n- If repair fails, discard the task. Store accepted repairs as standalone completions, not as transcripts containing a failed attempt and critique.\n\nBuild \\(D_2\\) with **200,000 accepted problems: 120,000 student positives and 80,000 teacher repairs**. Draw more problems to fill a missing source or difficulty bucket; do not lower the gates.\n\nOptimize\n\\[\n\\mathcal L_2=\n0.25\\,\\mathbb E_{D_1}\\ell_\\theta\n+0.45\\,\\mathbb E_{D_{2,\\mathrm{student}}}\\ell_\\theta\n+0.30\\,\\mathbb E_{D_{2,\\mathrm{repair}}}\\ell_\\theta .\n\\]\nImplement these weights by batch sampling, so the larger replay pool does not silently dominate.\n\n**Train and transition:** Starting from the chosen Stage 1 checkpoint, train for **250,000 example draws**. Evaluate every 50,000 draws. Advance with the best checkpoint only if it improves on Stage 1 by **at least 1 percentage point overall**, with **no domain dropping by more than 0.5 points**. If no checkpoint qualifies, keep Stage 1 and diagnose the repair and self-generated subsets separately.\n\n## Stage 3 — Iterative on-policy rejection sampling and preference training\n\nRun at most **three rounds**. At the start of round \\(r\\), freeze the incumbent student as both the candidate generator and reference policy \\(\\pi_{\\mathrm{ref},r}\\). Draw eight completions per new problem, two at each listed temperature:\n\n| Round | Sampling temperatures |\n|---|---|\n| 1 | 0.4, 0.6, 0.8, 1.0 |\n| 2 | 0.3, 0.5, 0.7, 0.9 |\n| 3 | 0.2, 0.4, 0.6, 0.8 |\n\nKeep the best positive \\(y^+\\) under the fixed acceptance rule. For a preference pair, choose \\(y^-\\) from the same prompt: it must be well-formed but fail an **objective** check. Prefer the failure with the most verified progress, and require \\(0.67\\le |y^-|/|y^+|\\le1.5\\). Do not turn judge-only disagreements into preference labels. Tasks with a positive but no eligible negative can still enter the supervised pool. Tasks with no positive are discarded; there is no teacher fallback in this stage.\n\nPer round, target **100,000 unique accepted problems**, including **50,000 matched pairs**. Stop generation at **1 million distinct prompts per round**; if either quota remains unfilled, stop Stage 3 and keep the incumbent rather than relaxing the gates.\n\nFor a completion define the length-normalized log-ratio\n\\[\na_{\\theta,r}(x,y)\n=\\frac{1}{|y|}\\sum_{t=1}^{|y|}\n\\log\\frac{\\pi_\\theta(y_t\\mid x,y_{<t})}\n{\\pi_{\\mathrm{ref},r}(y_t\\mid x,y_{<t})}.\n\\]\nUse the length-normalized preference loss\n\\[\n\\ell_{\\mathrm{pref},r}\n=-\\log\\sigma\\!\\left(\n5.0\\,[a_{\\theta,r}(x,y^+)-a_{\\theta,r}(x,y^-)]\n\\right).\n\\]\nThis is a DPO-style objective with **mean-token** log-ratios, not standard sequence-sum DPO; the coefficient \\(5.0\\) is for this normalization.\n\nOptimize\n\\[\n\\mathcal L_{3,r}\n=0.50\\,\\mathbb E_{D_{3,r}^{+}}\\ell_\\theta\n+0.25\\,\\mathbb E_{D_{3,r}^{\\pm}}\\ell_{\\mathrm{pref},r}\n+0.25\\,\\mathbb E_{D_{\\mathrm{replay}}}\\ell_\\theta,\n\\]\nwhere replay draws equally from \\(D_1\\), Stage 2 student positives, and Stage 2 teacher repairs. Keep the reference fixed throughout the round and refresh it only when a new incumbent is promoted.\n\n**Train and transition:** Run **1,000 optimizer steps per round**, evaluating at steps 500 and 1,000. Promote the better checkpoint only if it improves development pass@1 by **at least 0.5 percentage points overall**, neither domain regresses by more than **0.5 points**, and the lower bound of a **95% paired bootstrap interval** for the overall gain is above zero. Bootstrap by generator family to account for correlated variants. On a failed promotion, stop and retain the incumbent.\n\n## Optimizer and final readout\n\nUse AdamW with \\((\\beta_1,\\beta_2)=(0.9,0.95)\\), weight decay \\(0.1\\), gradient clipping \\(1.0\\), BF16, and a global batch of **131,072 non-padding tokens** per step. Reset optimizer state at each stage and Stage 3 round. Use peak learning rates **\\(2\\times10^{-5}\\)**, **\\(1\\times10^{-5}\\)**, and **\\(5\\times10^{-6}\\)** for Stages 1–3 respectively, with **3% linear warmup** and cosine decay to **10% of peak** over each training run.\n\nOn the locked audit split, report the original 7B, each promoted checkpoint, and the teacher under the same greedy evaluation protocol. Report **artifact pass@1** and **trajectory pass@1** separately, by domain and difficulty, alongside median completion length. If artifact accuracy rises but trajectory validity does not, report that as better answer production—not as evidence that multi-step reasoning transferred."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6.2-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the complete mathematical specification and Python research prototype for a high-frequency equity alpha signal combining multi-level L3 order-book imbalance with a mutually-exciting bivariate Hawkes process for market-order arrivals (buy/sell intensity decay kernels, MLE parameter estimation, and 50ms mid-price return predictor)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_hft_hawkes_l3",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-00907",
+      "started_order": 5622,
+      "ended_order": 5729
+    }
+  ],
+  "response": {
+    "id": "release-receipt-00907",
+    "model": "gpt-6.2-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2423,
+      "output_tokens_details": {
+        "reasoning_tokens": 26
+      },
+      "total_tokens": 2491
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use the L3 book to measure *resting* pressure and the Hawkes process to estimate *incoming* pressure. The prediction target is the next 50 ms log change in the mid-price, not the return on an executable trade.\n\n### 1. Book and event definitions\n\nUse a single venue's sequenced feed. Replay adds, modifications, cancellations, and executions by order ID. At prediction time \\(t\\), use only messages available through the prediction cutoff. Let \\(Q^b_\\ell(t),Q^a_\\ell(t)\\) be displayed shares summed over live orders at the \\(\\ell\\)-th best occupied bid and ask prices, respectively. For \\(L\\) levels, define\n\n\\[\nI_\\ell(t)=\\frac{Q^b_\\ell(t)-Q^a_\\ell(t)}\n                  {Q^b_\\ell(t)+Q^a_\\ell(t)},\\qquad\nB(t)=\\sum_{\\ell=1}^L w_\\ell I_\\ell(t),\\qquad\nw_\\ell=\\frac{e^{-\\kappa(\\ell-1)}}{\\sum_{r=1}^L e^{-\\kappa(r-1)}} .\n\\]\n\nThis uses L3 reconstruction but the resulting feature measures depth, not individual queue positions. Require \\(L\\) populated levels on both sides and a positive, uncrossed spread.\n\nLet \\(N_0,N_1\\) count buyer- and seller-initiated **aggressive orders**, including marketable limits. Group multiple fills of the same aggressor into one arrival when the feed identifies the aggressor. If it does not, a model of signed execution reports is possible, but its intensities are report rates rather than order rates.\n\n### 2. Arrival model and likelihood\n\nUse seconds as the time unit. With \\(i,j\\in\\{0,1\\}\\), define\n\n\\[\n\\lambda_i(t^-)=\\mu_i+\\sum_j G_{ij}z_j(t^-),\\qquad\nz_j(t^-)=\\sum_{s<t:\\,\\Delta N_j(s)=1}\\beta_j e^{-\\beta_j(t-s)} .\n\\]\n\nHere \\(j\\) is the triggering side, \\(i\\) the responding side, \\(\\mu_i>0\\) is in arrivals/s, and \\(\\beta_j>0\\) is in s\\(^{-1}\\). Each kernel integrates to \\(G_{ij}\\ge0\\). Sharing a decay across each triggering side's two response kernels keeps the state two-dimensional. The prototype restricts the maximum column sum of \\(G\\) to less than one, sufficient, though not necessary, for stationarity.\n\nFor a continuous session \\([0,T]\\), conditional on empty initial history, maximize\n\n\\[\n\\ell=\\sum_k\\log\\lambda_{c_k}(t_k^-)-T\\sum_i\\mu_i\n-\\sum_k\\sum_i G_{i,c_k}\\big[1-e^{-\\beta_{c_k}(T-t_k)}\\big].\n\\]\n\nInclude quiet time after the last arrival in \\(T\\). Fit independent sessions by summing their likelihoods, not by treating overnight gaps as trading time.\n\n### 3. Forecast and return model\n\nCondition on the post-message state \\(z(t)\\). With \\(D=\\operatorname{diag}(\\beta)\\), the conditional mean future state \\(v(u)=E[z(t+u)\\mid\\mathcal F_t]\\) solves\n\\[\nv'(u)=D(G-I)v(u)+D\\mu,\\qquad v(0)=z(t).\n\\]\nThe expected count vector over \\(h=0.050\\) seconds is\n\\[\nn(t,h)=\\int_0^h[\\mu+Gv(u)]\\,du .\n\\]\nThus the forecast accounts for excitation by *future* arrivals too. Define \\(F=(n_0-n_1)/(1+n_0+n_1)\\). For \\(m(t)=(a_1(t)+b_1(t))/2\\), fit\n\\[\n10^4\\log[m(t+h)/m(t)]\n=\\theta_0+\\theta_B B(t)+\\theta_F F(t)+\\theta_X B(t)F(t)+\\epsilon_t .\n\\]\nThe interaction lets resting imbalance change the response to predicted flow. The fitted conditional-return score is in basis points.\n\n### 4. Python prototype\n\nInputs are reconstructed snapshots and signed aggressor events; feed-specific packet decoding and L3 replay are upstream. The block exponential below computes the count forecast as an affine map of the current state, once per fitted model and horizon.\n\n```python\nimport numpy as np\nfrom scipy.linalg import expm\nfrom scipy.optimize import minimize\nfrom scipy.special import expit\nfrom sklearn.pipeline import make_pipeline\nfrom sklearn.preprocessing import StandardScaler\nfrom sklearn.linear_model import Ridge\n\ndef unpack(p):\n    mu, beta = np.exp(p[:2]), np.exp(p[2:4])\n    mass = 0.999 * expit(p[4:6])       # total offspring per source\n    buy_share = expit(p[6:8])\n    G = np.vstack((buy_share, 1 - buy_share)) * mass\n    return mu, beta, G\n\ndef nll(p, sessions):\n    mu, beta, G = unpack(p)\n    value = 0.\n    for t, c, T in sessions:\n        z = np.zeros(2)\n        prev = 0.\n        value += T * mu.sum()\n        value += np.sum(G.sum(axis=0)[c] *\n                        (-np.expm1(-beta[c] * (T - t))))\n        for s, j in zip(t, c):\n            z *= np.exp(-beta * (s - prev))\n            value -= np.log(mu[j] + G[j] @ z)  # pre-event\n            z[j] += beta[j]                    # post-event\n            prev = s\n    return value\n\ndef fit_hawkes(sessions):\n    # List of (sorted float seconds, integer sides 0/1, end seconds).\n    for t, c, T in sessions:\n        assert T > 0 and t.shape == c.shape and t.ndim == 1\n        assert np.all((0 <= t) & (t <= T)) and np.all(np.diff(t) > 0)\n        assert np.all(np.isin(c, [0, 1]))\n    rates = sum(np.bincount(c, minlength=2) for _, c, _ in sessions)\n    rates = rates / sum(T for _, _, T in sessions)\n    fits = []\n    for decay in (10., 100., 500.):\n        p = np.r_[np.log(np.maximum(.7 * rates, 1e-4)),\n                  np.log([decay, decay]), [-1., -1., 0., 0.]]\n        res = minimize(nll, p, args=(sessions,), method=\"L-BFGS-B\",\n                       bounds=[(-16, 14)]*2 + [(-5, 12)]*2 + [(-12, 12)]*4)\n        if res.success:\n            fits.append(res)\n    if not fits:\n        raise RuntimeError(\"Hawkes optimization failed\")\n    return unpack(min(fits, key=lambda r: r.fun).x)\n\ndef count_map(params, h):\n    mu, beta, G = params\n    D = np.diag(beta)\n    # Augmented state [expected z (2), expected counts (2), constant 1]\n    A = np.zeros((5, 5))\n    A[:2, :2] = D @ (G - np.eye(2))\n    A[:2, 4] = D @ mu\n    A[2:4, :2] = G\n    A[2:4, 4] = mu\n    M = expm(h * A)\n    return M[2:4, :2], M[2:4, 4]\n\ndef features(grid, qb, qa, events, sides, params, h=.050, kappa=.5):\n    # Sorted prediction grid, both depth arrays shape (len(grid), L).\n    # Snapshot and Hawkes state include all events through grid time.\n    assert qb.shape == qa.shape and qb.shape[0] == len(grid)\n    assert np.all(qb > 0) and np.all(qa > 0)\n    assert np.all(np.diff(grid) >= 0) and np.all(np.diff(events) > 0)\n    w = np.exp(-kappa * np.arange(qb.shape[1]))\n    B = ((qb - qa) / (qb + qa)) @ (w / w.sum())\n    P, q = count_map(params, h)\n    beta = params[1]\n    F = np.empty(len(grid))\n    z, prev, k = np.zeros(2), 0., 0\n    for r, s in enumerate(grid):\n        while k < len(events) and events[k] <= s:\n            z *= np.exp(-beta * (events[k] - prev))\n            z[sides[k]] += beta[sides[k]]\n            prev = events[k]\n            k += 1\n        z *= np.exp(-beta * (s - prev))\n        prev = s\n        n = P @ z + q\n        F[r] = (n[0] - n[1]) / (1. + n.sum())\n    return np.column_stack((B, F, B * F))\n\ndef labels(grid, quote_t, mid, session_end, h=.050):\n    # Complete mid-price update stream; do not forward-fill across halts.\n    i = np.searchsorted(quote_t, grid, side=\"right\") - 1\n    j = np.searchsorted(quote_t, grid + h, side=\"right\") - 1\n    ok = (i >= 0) & (j >= 0) & (grid + h <= session_end)\n    y = np.full(len(grid), np.nan)\n    y[ok] = 1e4 * np.log(mid[j[ok]] / mid[i[ok]])\n    return y\n\ndef fit_return_model(X, y, penalty=1.):\n    ok = np.isfinite(y) & np.isfinite(X).all(axis=1)\n    return make_pipeline(StandardScaler(), Ridge(alpha=penalty)).fit(\n        X[ok], y[ok])\n```\n\n**Walk-forward use:** fit `params = fit_hawkes(history)` on earlier sessions. With parameters frozen, generate `features` and `labels` on a later calibration block, fit `fit_return_model`, and call its `predict` method on a still later test block. Use a fixed clock grid, e.g. every 10 ms. Reset state at continuous-session boundaries, exclude a warm-up interval, and discard labels crossing halts or split boundaries. If exchange timestamps are tied at the available resolution, do not invent sub-resolution arrival times to estimate fast decays; use a finer feed or a binned count model instead.\n\nCompare out-of-sample error against zero return, book-only, and flow-only predictions. Because 10 ms samples have overlapping 50 ms labels, report uncertainty by session or contiguous time block rather than treating rows as independent. Separately test delayed entry, spread, fees, and fills before interpreting a mid-price forecast as tradable alpha."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0789"
+}

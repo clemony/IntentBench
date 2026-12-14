@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6.2-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our systems research team decided to build a custom lock-free in-memory OLTP storage engine in Rust (ART + epoch-based reclamation + MVCC) targeting 5M ops/sec. Write a 150-word engineering kickoff brief defining the 4 implementation phases."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_lockfree_db_rust",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-04883",
+      "started_order": 7838,
+      "ended_order": 7845
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04883",
+    "model": "gpt-6.2-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 58,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 233,
+      "output_tokens_details": {
+        "reasoning_tokens": 15
+      },
+      "total_tokens": 291
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "1. **Define the benchmark.** Specify transaction boundaries, isolation guarantees, key distributions, read/write mix, dataset size, and hardware. Define one operation and the latency budget before treating five million operations per second as the throughput target. Build a reference engine for differential testing.\n\n2. **Build the index.** Implement the adaptive radix tree (ART) in Rust with concurrent lookup, insertion, and deletion. Isolate unsafe code and document publication, ownership, and retirement invariants. Verify lock-free progress and use concurrency model checking to test epoch reclamation.\n\n3. **Add transactions.** Layer multiversion concurrency control (MVCC) over the index. Implement snapshot acquisition, version visibility, atomic commit, and abort. Compare randomized transaction histories against the reference engine; verify that garbage collection preserves versions needed by the oldest reader.\n\n4. **Validate performance.** Profile allocator traffic, cache misses, and contention under the agreed workload. Run sustained benchmarks with skewed keys and stalled readers. Report throughput, tail latency, and memory growth alongside correctness results."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0721"
+}

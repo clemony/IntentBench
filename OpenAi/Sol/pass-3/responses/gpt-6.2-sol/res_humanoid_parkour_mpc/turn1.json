@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the exact nonlinear contact-implicit trajectory optimization (complementarity constraints, centroidal momentum dynamics) and 200Hz real-time whole-body MPC controller for dynamic bipedal vaulting over a 0.9m obstacle on a 45kg torque-controlled humanoid."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_humanoid_parkour_mpc",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08111",
+      "started_order": 3922,
+      "ended_order": 3955
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08111",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 62,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2833,
+      "output_tokens_details": {
+        "reasoning_tokens": 81
+      },
+      "total_tokens": 2895
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use a **contact-implicit nonlinear planner** to choose the foot and hand contacts, then a **contact-scheduled whole-body MPC** to update torques every \\(5\\,\\mathrm{ms}\\). The planner decides whether and when to use the obstacle for support. The MPC tracks that plan, updates the contact mode from sensors, and enforces torque and friction limits. Solving the full contact-implicit problem at every servo tick is not a credible default.\n\nThe \\(45\\,\\mathrm{kg}\\) mass and \\(0.9\\,\\mathrm m\\) obstacle height specify the task, not the robot model. A numerical trajectory and a verified 200 Hz implementation additionally require the floating-base inertial model, actuator torque–speed limits, collision geometry, contact surfaces and friction, and target compute hardware. The formulation below is parameterized by those quantities.\n\n## 1. Full-body and centroidal dynamics\n\nLet \\(q\\in SE(3)\\times\\mathbb R^n\\), \\(v\\in\\mathbb R^{6+n}\\), and \\(\\tau\\in\\mathbb R^n\\). Let \\(S\\) select actuated joints. Represent each sole or palm by a set of contact points; point forces distributed over a patch can produce a net moment without granting the patch an unconstrained contact wrench. For each candidate robot-point/surface pair \\(i\\), define its signed gap \\(\\phi_i(q)\\), world position \\(p_i(q)\\), and contact-frame Jacobian \\(J_i(q)\\). Write \\(f_i=(f_{n,i},f_{t,i})\\) in the local contact frame, with \\(R_i f_i\\) the world-frame force. Between impacts,\n\\[\n\\dot q=\\mathcal E(q)v,\\qquad\nM(q)\\dot v+b(q,v)=S^\\top\\tau+\\sum_i J_i(q)^\\top f_i .\n\\]\nHere \\(\\mathcal E\\) maps generalized velocity to the configuration derivative; in a transcription, use a manifold integration map for the base pose.\n\nLet \\(c(q)\\) be the center of mass and \\(h=(\\ell,k_c)=A_G(q)v\\) be centroidal momentum, with angular momentum taken **about the CoM** and expressed in world axes. With \\(m=45\\,\\mathrm{kg}\\) and \\(g=(0,0,-9.81)\\,\\mathrm{m/s^2}\\),\n\\[\n\\dot c=\\ell/m,\\qquad\n\\dot\\ell=mg+\\sum_i R_i f_i,\\qquad\n\\dot k_c=\\sum_i(p_i-c)\\times R_i f_i .\n\\]\nThese are consequences of the full-body equations, not independent dynamics. A numerically clean full-body implementation computes \\(c\\) and \\(h\\) from \\((q,v)\\), uses them in objectives and terminal constraints, and checks the momentum balances as residuals. If lifting \\(c,h\\) into decision variables, impose \\(c=c(q)\\) and \\(h=A_G(q)v\\); do not treat their discrete balances as independent of the full-body equations or use inconsistent quadratures.\n\n## 2. Contact-implicit vault planner\n\nFor sustained contact, impose the following at the transcription points:\n\\[\n\\begin{aligned}\n&0\\le\\phi_i(q)\\ \\perp\\ f_{n,i}\\ge0,\\\\\n&\\|f_{t,i}\\|_2\\le\\mu_i f_{n,i},\\\\\n&f_{t,i}\\in\n\\arg\\min_{\\|z\\|_2\\le\\mu_i f_{n,i}} v_{t,i}^{\\mathsf T}z,\\qquad\nv_{t,i}=J_{t,i}(q)v .\n\\end{aligned}\n\\]\nThe last line imposes maximum dissipation: sticking permits any force in the cone consistent with the dynamics, while sliding puts the force on the cone boundary opposite the slip velocity. It can be transcribed without an inner optimization as\n\\[\nf_{t,i}^{\\mathsf T}v_{t,i}\n+\\mu_i f_{n,i}\\|v_{t,i}\\|_2=0\n\\]\ntogether with the cone inequality. On sustained active arcs, the zero-gap condition also implies \\(J_{n,i}v=0\\). Include ground candidates for the feet and top-surface candidates for the hands if hand support is permitted. A top-plane gap alone is insufficient: an eligible contact must lie within the finite support polygon, and obstacle faces and edges still need collision constraints.\n\nFor a touchdown with nonzero approach velocity, a rigid, perfectly inelastic impact model is\n\\[\n\\begin{aligned}\nq^+&=q^-,\\\\\nM(q)(v^+-v^-)&=\\sum_{i\\in\\mathcal I(q)}J_i(q)^\\top P_i,\\\\\n0\\le P_{n,i}&\\ \\perp\\ J_{n,i}(q)v^+\\ge0,\\\\\nP_{t,i}&\\in\\arg\\min_{\\|z\\|_2\\le\\mu_i P_{n,i}}\n                   (J_{t,i}(q)v^+)^\\mathsf T z .\n\\end{aligned}\n\\]\nOnly eligible zero-gap points can receive impulses; solve simultaneous contacts together. This is a specified impact-law choice, not a universal model of hardware contact. In this model, \\(\\ell^+-\\ell^-=\\sum_iR_iP_i\\) and \\(k_c^+-k_c^-=\\sum_i(p_i-c)\\times R_iP_i\\). Cap landing and palm impulses at hardware-appropriate values. If peak contact loads matter, an impulse cap alone is insufficient: validate them with a compliant contact model or measurements.\n\nOne direct transcription uses variable-duration smooth intervals separated by optional impact knots. At each smooth midpoint \\(j\\), introduce \\(a_j\\) and enforce\n\\[\n\\begin{aligned}\nq_{j+1}&=\\operatorname{Integrate}(q_j,\\Delta t_j\\bar v_j),&\nv_{j+1}&=v_j+\\Delta t_j a_j,\\\\\nM(\\bar q_j)a_j+b(\\bar q_j,\\bar v_j)\n&=S^\\top\\tau_j+\\sum_i J_i(\\bar q_j)^\\top f_{ij}.\n\\end{aligned}\n\\]\nHere \\(\\bar q_j\\) is the manifold midpoint and \\(\\bar v_j\\) the midpoint velocity in the chosen velocity convention. Apply contact laws at the collocation points, enforce nonpenetration at knots as well, and split intervals at contact transitions. At optional impact knots, impose the jump law; if no impulse occurs, velocity is continuous. Refine around takeoff, hand contact, and landing. Knotwise clearance is not swept clearance: check the interpolated motion and refine or use continuous collision bounds.\n\nThe optimization is\n\\[\n\\begin{aligned}\n\\min\\quad &w_T T+\\Phi(q_N,v_N)\n+\\sum_j\\Delta t_j\\left(\n\\|\\tau_j\\|_{R}^{2}+\\|a_j\\|_{Q_a}^{2}\n+\\|h_j-h_j^{\\rm ref}\\|_{Q_h}^{2}\\right)\n+\\sum_{\\text{impact }j}\\|P_j\\|_{Q_P}^2,\\\\\n\\text{s.t.}\\quad\n&\\text{discrete dynamics, contact and impact laws above},\\\\\n&(q_0,v_0)=(\\hat q_0,\\hat v_0),\\quad\nT=\\sum_j\\Delta t_j,\\quad 0<\\Delta t_{\\min}\\le\\Delta t_j\\le\\Delta t_{\\max},\\\\\n&q_{\\min}\\le q_{\\rm joints}\\le q_{\\max},\\qquad\nv_{\\rm joints}\\in\\mathcal V,\\qquad\n\\tau_{\\rm joints}\\in\\mathcal T(v_{\\rm joints}),\\\\\n&d_{\\rm self}(q)\\ge d_{\\rm self,min},\\qquad\nd_{\\rm obs}(q)\\ge d_{\\rm obs,min}\\quad\\text{on non-contact geometry},\\\\\n&(q_N,v_N)\\in\\mathcal X_{\\rm land}.\n\\end{aligned}\n\\]\nModel the obstacle as its actual solid geometry with top at \\(z=0.9\\,\\mathrm m\\). Define \\(\\mathcal X_{\\rm land}\\) using foot placements beyond its far edge, admissible ground support, and a state from which the robot can stop or continue stepping. A conservative terminal choice is a double-support stance with low velocity and feasible static equilibrium. The clearance requirement is on **body geometry**, not on CoM height.\n\nThe transcription is a nonconvex mathematical program with complementarity constraints. For the offline solve, warm-start from a plausible vault and use continuation, e.g. replace \\(\\phi_i f_{n,i}=0\\) by \\(\\phi_i f_{n,i}\\le\\epsilon\\) and shrink \\(\\epsilon\\). Reconstruct the inferred contact schedule, then re-solve or verify it against the unrelaxed laws. Otherwise small forces across positive gaps can make an infeasible vault look feasible.\n\n## 3. Whole-body MPC at 200 Hz\n\nUse the planned trajectory and mode sequence as references. At each \\(5\\,\\mathrm{ms}\\) tick, estimate \\((q,v)\\), reconcile the current phase with measured contacts, shift the previous solution, and perform one real-time SQP iteration. Use torque and contact forces as input variables \\(u=(\\tau,f)\\). The nonlinear prediction map \\(F_j\\) integrates the full-body dynamics for the scheduled mode, with an impact reset at a scheduled touchdown. With manifold-local state increments, solve the QP\n\\[\n\\begin{aligned}\n\\min_{\\delta x,\\delta u,s}\\quad&\n\\sum_{j=0}^{H-1}\n\\left(\\|e_j+C_j\\delta x_j+D_j\\delta u_j\\|_{W_j}^{2}\n+\\|\\delta u_j\\|_{R_j}^{2}+\\|s_j\\|_{W_s}^{2}\\right)\n+\\|e_H+C_H\\delta x_H\\|_{W_H}^{2},\\\\\n\\text{s.t.}\\quad&\n\\delta x_0=\\hat x\\ominus\\bar x_0,\\\\\n&\\delta x_{j+1}=A_j\\delta x_j+B_j\\delta u_j+d_j,\\\\\n&\\text{linearized mode, actuator, state, and clearance constraints.}\n\\end{aligned}\n\\]\nHere \\(A_j,B_j\\) are derivatives of \\(F_j\\); \\(d_j\\) is the nominal rollout defect. At a scheduled impact, use the reset derivative for the nominal active impact set, not a fictitious one-step continuous contact force. The output error \\(e_j\\) can include centroidal momentum, torso orientation, swing-foot and palm poses, and posture; \\(C_j,D_j\\) are the corresponding Jacobians. Weight these outputs by phase: landing pose and velocity matter more near touchdown than exact posture tracking in flight.\n\nFor each scheduled sticking contact, enforce the position and velocity constraint in the prediction, or enforce the acceleration constraint with drift stabilization,\n\\[\nJ_i a+\\dot J_i v\n=-K_p e_{p,i}-K_d J_i v .\n\\]\nFor swing contacts set \\(f_i=0\\) and enforce clearance. Use a conservative **inscribed** friction pyramid for the QP; the planner can retain the exact circular cone. Keep actuator bounds and the current contact-force admissibility hard. Put slack on tracking and other expressly recoverable prediction constraints, not on measured actuator limits. Use tightened clearance and friction margins, and check the first command against the current nonlinear state and mode before sending it:\n\\[\n\\tau_{\\rm cmd}=\\bar\\tau_0+\\delta\\tau_0^\\star .\n\\]\n\nThe first interval is \\(5\\,\\mathrm{ms}\\); later intervals can be coarser to cover the next contact event without a long dense QP. The **entire** estimate–linearize–solve–validate–send path must meet the deadline on the target hardware. If a planned contact has not been detected, do not command a controller that relies on its reaction force. On early touchdown, re-estimate the state and switch to a contact-consistent mode. On timeout or infeasibility, use a prevalidated phase-dependent fallback: abort before takeoff where possible; in flight, prioritize a reachable landing posture; on support, use a bounded recovery controller. Holding the previous torque through an unmodeled impact is not a general fallback.\n\nBefore attempting \\(0.9\\,\\mathrm m\\) on hardware, verify swept clearance, landing recoverability, contact loads, friction margins, and worst-case execution time under contact timing and state-estimation errors. A feasible nominal trajectory and a solver that averages \\(5\\,\\mathrm{ms}\\) establish neither hardware feasibility nor 200 Hz operation."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01658",
+      "started_order": 4584,
+      "ended_order": 4661
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01658",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1943,
+      "output_tokens_details": {
+        "reasoning_tokens": 887
+      },
+      "total_tokens": 2021
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport math\n\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef distance_attention_fwd_kernel(\n    Q, K, V, O,\n    N: tl.constexpr,\n    D: tl.constexpr,\n    SCALE: tl.constexpr,\n    ALPHA: tl.constexpr,\n    BLOCK_M: tl.constexpr,\n    BLOCK_N: tl.constexpr,\n    BLOCK_D: tl.constexpr,\n):\n    # One program computes BLOCK_M query rows for one (batch, head).\n    query_block = tl.program_id(0)\n    batch_head = tl.program_id(1)\n    base = batch_head * N * D\n\n    rows = query_block * BLOCK_M + tl.arange(0, BLOCK_M)\n    cols_d = tl.arange(0, BLOCK_D)\n\n    q = tl.load(\n        Q + base + rows[:, None] * D + cols_d[None, :],\n        mask=(rows[:, None] < N) & (cols_d[None, :] < D),\n        other=0,\n    )\n\n    m = tl.full((BLOCK_M,), -float(\"inf\"), tl.float32)\n    denominator = tl.full((BLOCK_M,), 0.0, tl.float32)\n    numerator = tl.full((BLOCK_M, BLOCK_D), 0.0, tl.float32)\n\n    # Non-causal: visit every key/value tile.\n    for tile in range(tl.cdiv(N, BLOCK_N)):\n        cols = tile * BLOCK_N + tl.arange(0, BLOCK_N)\n\n        k = tl.load(\n            K + base + cols[None, :] * D + cols_d[:, None],\n            mask=(cols[None, :] < N) & (cols_d[:, None] < D),\n            other=0,\n        )\n        v = tl.load(\n            V + base + cols[:, None] * D + cols_d[None, :],\n            mask=(cols[:, None] < N) & (cols_d[None, :] < D),\n            other=0,\n        )\n\n        distance = tl.abs(rows[:, None] - cols[None, :]).to(tl.float32)\n        logits = tl.dot(q, k) * SCALE - ALPHA * tl.sqrt(distance)\n        logits = tl.where(cols[None, :] < N, logits, -float(\"inf\"))\n\n        # Online softmax: rescale prior statistics to the new row maximum.\n        tile_max = tl.max(logits, axis=1)\n        new_m = tl.maximum(m, tile_max)\n        correction = tl.exp(m - new_m)\n        p = tl.exp(logits - new_m)\n\n        denominator = denominator * correction + tl.sum(p, axis=1)\n        numerator = numerator * correction[:, None]\n        numerator = tl.dot(p.to(v.dtype), v, numerator)\n        m = new_m\n\n    result = numerator / denominator[:, None]\n    tl.store(\n        O + base + rows[:, None] * D + cols_d[None, :],\n        result,\n        mask=(rows[:, None] < N) & (cols_d[None, :] < D),\n    )\n\n\ndef distance_attention(q, k, v, alpha: float, scale: float | None = None):\n    \"\"\"Forward attention for contiguous [batch, heads, seq, dim] tensors.\"\"\"\n    if not (q.shape == k.shape == v.shape and q.ndim == 4):\n        raise ValueError(\"q, k, and v must have identical [B, H, N, D] shapes\")\n    if not (q.is_cuda and k.is_cuda and v.is_cuda):\n        raise ValueError(\"q, k, and v must be CUDA tensors\")\n    if not (q.is_contiguous() and k.is_contiguous() and v.is_contiguous()):\n        raise ValueError(\"q, k, and v must be contiguous\")\n    if not (q.dtype == k.dtype == v.dtype and q.dtype in (torch.float16, torch.bfloat16)):\n        raise ValueError(\"q, k, and v must have the same fp16 or bf16 dtype\")\n\n    batch, heads, n, d = q.shape\n    if n == 0 or d == 0:\n        raise ValueError(\"sequence length and head dimension must be positive\")\n\n    out = torch.empty_like(q)\n    block_m, block_n = 32, 64\n    distance_attention_fwd_kernel[(triton.cdiv(n, block_m), batch * heads)](\n        q, k, v, out,\n        N=n,\n        D=d,\n        SCALE=1.0 / math.sqrt(d) if scale is None else scale,\n        ALPHA=alpha,\n        BLOCK_M=block_m,\n        BLOCK_N=block_n,\n        BLOCK_D=max(16, triton.next_power_of_2(d)),\n        num_warps=4,\n    )\n    return out\n```\n\nThe kernel never materializes the full attention matrix; it keeps the per-row softmax statistics and output accumulator on chip while iterating over all key/value tiles."
+          }
+        ]
+      }
+    ]
+  }
+}

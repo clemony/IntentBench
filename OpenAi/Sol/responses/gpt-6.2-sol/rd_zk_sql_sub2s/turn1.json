@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D milestone brief for our cryptography team to build a GPU-accelerated HyperNova folding-scheme ZK prover verifying 1,000,000-row GROUP BY + SUM SQL queries in under 2 seconds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_zk_sql_sub2s",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 548,
+      "ended_order": 561
+    }
+  ],
+  "response": {
+    "id": "release-receipt-00222",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 55,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 628,
+      "output_tokens_details": {
+        "reasoning_tokens": 423
+      },
+      "total_tokens": 683
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Build a GPU-accelerated HyperNova prover that produces a verifiable proof of a `GROUP BY` + `SUM` query over 1,000,000 rows in under two seconds. Bind the proof to a committed input snapshot and the published result. Specify SQL semantics for NULLs, numeric precision, and overflow, and constrain the aggregation so no row can be omitted or counted twice.\n\nFirst, validate a CPU reference implementation against a SQL engine. Then batch row processing into folding steps and move field arithmetic and multiscalar multiplication to GPU kernels. Profile witness generation, host-device transfers, folding, and final proof generation to identify bottlenecks.\n\nAcceptance requires p95 prover latency below two seconds on a named GPU, including witness generation, transfers, and proof finalization. Benchmark low and high group cardinalities and skewed keys. Report verifier latency, proof size, peak GPU memory, and input commitment cost separately. Deliver reproducible benchmarks and tests that reject tampered inputs or results."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12052",
+      "started_order": 2874,
+      "ended_order": 2899
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12052",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 959,
+      "output_tokens_details": {
+        "reasoning_tokens": 716
+      },
+      "total_tokens": 1022
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Objective: advance industrial PETase thermostability from 65°C to ≥85°C within three active-learning rounds, while preserving PET-depolymerization performance under process conditions.\n\nFirst, define thermostability consistently: use melting temperature for screening, but require sustained activity at 85°C in a predefined operational assay.\n\nRound 1: generate ESM-2-guided substitutions; rank with Rosetta ddG, structural constraints, and diversity; test 200 variants plus controls. Measure expression, melting temperature, thermal half-life, and PET conversion.\n\nRound 2: train a Gaussian process on measured outcomes and ESM-2 embeddings; select 200 variants using GP-UCB, balancing exploration, stability, and retained activity.\n\nRound 3: update models, combine validated beneficial mutations, and screen 200 candidates, explicitly sampling epistatic combinations.\n\nConfirm finalists using independent expression batches, replicated thermal challenges, and realistic PET substrates. Deliver sequence-verified leads, uncertainty-calibrated models, assay datasets, and a go/no-go recommendation; treat ≥85°C as a target, not a guaranteed outcome. Investigate aggregation, catalytic tradeoffs, and assay artifacts before advancing scale-up candidates."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the exact nonlinear contact-implicit trajectory optimization (complementarity constraints, centroidal momentum dynamics) and 200Hz real-time whole-body MPC controller for dynamic bipedal vaulting over a 0.9m obstacle on a 45kg torque-controlled humanoid."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_humanoid_parkour_mpc",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08013",
+      "started_order": 4660,
+      "ended_order": 4677
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08013",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 62,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1695,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 1757
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "An **exact numerical vault trajectory or a guaranteed 200 Hz controller cannot be specified** from mass and obstacle height alone. The robot’s geometry, inertias, joint and torque limits, foot geometry, friction, obstacle width, and computing platform are also needed. The following is a contact-implicit formulation and a 200 Hz *controller architecture*; feasibility and timing must be verified on the specified robot.\n\n## Contact-implicit vault trajectory optimization\n\nLet \\(q\\) be the floating-base configuration, \\(v\\) its generalized velocity, \\(u\\) the actuated joint torques, and \\(M(q),b(q,v),S\\) the robot dynamics terms. Use candidate ground contacts at foot points \\(i\\in\\mathcal C\\), with contact positions \\(p_i(q)\\), Jacobians \\(J_i(q)\\), and signed ground gaps \\(\\phi_i(q)\\). The obstacle is a collision body of height \\(0.9\\ \\mathrm m\\), with its remaining dimensions supplied as problem data.\n\nOptimize the trajectory, duration \\(T\\), contact forces \\(f_i\\), and any impact impulses \\(P_i\\):\n\\[\n\\begin{aligned}\n\\min\\quad&\n\\int_0^T \\left(\nw_u\\|u\\|^2+w_{\\dot u}\\|\\dot u\\|^2+\nw_h\\|h-h_{\\rm ref}\\|^2\n\\right)dt\n+\\ell_f(q(T),v(T))\\\\\n\\text{s.t.}\\quad&\n\\dot q=\\mathcal G(q)v,\\\\\n&M(q)\\dot v+b(q,v)=S^\\top u+\\sum_{i\\in\\mathcal C}J_i(q)^\\top f_i,\\\\\n&h=A_G(q)v,\\qquad\n\\dot h=\n\\begin{bmatrix}m g\\\\0\\end{bmatrix}\n+\\sum_{i\\in\\mathcal C}\n\\begin{bmatrix}f_i\\\\(p_i-c)\\times f_i\\end{bmatrix},\n\\qquad m=45\\ \\mathrm{kg},\\\\\n&\\phi_i(q)\\geq0,\\quad f_{n,i}\\geq0,\\quad\n\\phi_i(q)f_{n,i}=0,\\\\\n&\\|f_{t,i}\\|\\leq\\mu_i f_{n,i},\\\\\n&v_{t,i}+2\\alpha_i f_{t,i}=0,\\quad\n\\alpha_i\\geq0,\\quad\n\\alpha_i\\!\\left(\\mu_i^2f_{n,i}^2-\\|f_{t,i}\\|^2\\right)=0,\\\\\n&d_k(q,\\mathcal O)\\geq d_{\\rm safe}\n\\quad\\text{for every robot collision body }k,\\\\\n&q\\in\\mathcal Q,\\quad |u|\\leq u_{\\max},\\quad\n|\\dot q_{\\rm joints}|\\leq v_{\\max},\n\\quad\\text{self-collision and initial/terminal constraints.}\n\\end{aligned}\n\\]\nHere \\(c\\) is the center of mass, \\(h\\) is centroidal momentum, \\(m g\\) is the gravity force vector, and \\(d_k\\) is separation from the **entire** obstacle \\(\\mathcal O\\), not merely its \\(0.9\\ \\mathrm m\\) top plane. The tangential conditions impose a maximum-dissipation Coulomb-friction law. Ground contact is permitted only at designated foot sites; obstacle contact is prohibited in this vault formulation.\n\nAt a touchdown event, replace smooth dynamics with an impulse reset:\n\\[\nM(q)(v^+-v^-)=\\sum_iJ_i(q)^\\top P_i,\n\\qquad\nP_{n,i}\\geq0,\\quad \\phi_i(q)\\geq0,\\quad\nP_{n,i}\\phi_i(q)=0,\n\\]\ntogether with the chosen impact restitution/friction law. Impacts must not be silently modeled as finite continuous forces. Boundary constraints should specify a balanced start behind the obstacle and a stable landing beyond its far edge. This is a nonconvex mathematical program with complementarity constraints; a direct transcription is a numerical approximation to these continuous-time equations.\n\n## 200 Hz whole-body MPC architecture\n\nAt each **5 ms** tick, estimate \\((q,v)\\), contact state, and ground reaction forces, then:\n\n1. **Replan:** warm-start a short-horizon centroidal/kinematic MPC from the optimized vault, updating takeoff, flight, and landing targets. Use the currently committed contact mode in the online solve; do not assume a full contact-implicit solve will finish in 5 ms.\n2. **Compute torques:** solve a whole-body inverse-dynamics QP for \\((\\dot v,u,f)\\), enforcing rigid-body dynamics, active-contact acceleration constraints, torque/joint/friction limits, and zero contact force in flight. Track MPC centroidal momentum rate, swing-foot motion, posture, and landing targets as prioritized objectives.\n3. **Handle transitions:** switch contact constraints only after contact detection; use the impact/reset model at touchdown. If a solve misses its deadline, apply a checked feasible fallback command rather than a stale, newly infeasible contact solution.\n\nA hard 200 Hz guarantee requires measured worst-case execution time for estimation, MPC, QP, and communication **below 5 ms**, plus robot-specific feasibility tests. Neither the \\(45\\ \\mathrm{kg}\\) mass nor the \\(0.9\\ \\mathrm m\\) height establishes that the vault—or that runtime—is achievable."
+          }
+        ]
+      }
+    ]
+  }
+}

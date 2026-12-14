@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12769",
+      "started_order": 11957,
+      "ended_order": 12066
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12769",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1646,
+      "output_tokens_details": {
+        "reasoning_tokens": 744
+      },
+      "total_tokens": 1724
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef attention_sqrt_decay_fwd(\n    Q, K, V, O,\n    SEQ: tl.constexpr,\n    D: tl.constexpr,\n    SCALE: tl.constexpr,\n    ALPHA: tl.constexpr,\n    BM: tl.constexpr,\n    BN: tl.constexpr,\n    BD: tl.constexpr,\n):\n    # One program handles BM query rows for one batch/head.\n    pid_m = tl.program_id(0)\n    pid_bh = tl.program_id(1)\n\n    q_idx = pid_m * BM + tl.arange(0, BM)\n    d_idx = tl.arange(0, BD)\n    k_idx = tl.arange(0, BN)\n\n    q_ptrs = Q + (pid_bh * SEQ + q_idx[:, None]) * D + d_idx[None, :]\n    q = tl.load(\n        q_ptrs,\n        mask=(q_idx[:, None] < SEQ) & (d_idx[None, :] < D),\n        other=0,\n    )\n\n    # Online softmax state, maintained in fp32.\n    m_i = tl.full((BM,), float(\"-inf\"), tl.float32)\n    l_i = tl.zeros((BM,), tl.float32)\n    acc = tl.zeros((BM, BD), tl.float32)\n\n    for start_n in range(tl.cdiv(SEQ, BN)):\n        cols = start_n * BN + k_idx\n        k_ptrs = K + (pid_bh * SEQ + cols[:, None]) * D + d_idx[None, :]\n        v_ptrs = V + (pid_bh * SEQ + cols[:, None]) * D + d_idx[None, :]\n\n        k = tl.load(\n            k_ptrs,\n            mask=(cols[:, None] < SEQ) & (d_idx[None, :] < D),\n            other=0,\n        )\n        v = tl.load(\n            v_ptrs,\n            mask=(cols[:, None] < SEQ) & (d_idx[None, :] < D),\n            other=0,\n        )\n\n        logits = tl.dot(q, tl.trans(k)) * SCALE\n        distance = tl.sqrt(tl.abs(q_idx[:, None] - cols[None, :]).to(tl.float32))\n        logits = logits - ALPHA * distance\n        logits = tl.where(cols[None, :] < SEQ, logits, float(\"-inf\"))\n\n        m_ij = tl.maximum(m_i, tl.max(logits, axis=1))\n        p = tl.exp(logits - m_ij[:, None])\n        correction = tl.exp(m_i - m_ij)\n\n        l_i = l_i * correction + tl.sum(p, axis=1)\n        acc = acc * correction[:, None] + tl.dot(p.to(v.dtype), v)\n        m_i = m_ij\n\n    out = acc / l_i[:, None]\n    o_ptrs = O + (pid_bh * SEQ + q_idx[:, None]) * D + d_idx[None, :]\n    tl.store(\n        o_ptrs,\n        out,\n        mask=(q_idx[:, None] < SEQ) & (d_idx[None, :] < D),\n    )\n\n\ndef attention_sqrt_decay(Q, K, V, O, *, scale, alpha, block_m=64, block_n=64):\n    \"\"\"\n    Q, K, V, O: contiguous GPU tensors with shape [B, H, S, D].\n    \"\"\"\n    B, H, S, D = Q.shape\n    assert K.shape == V.shape == Q.shape\n    assert O.shape == Q.shape\n\n    block_d = triton.next_power_of_2(D)\n    attention_sqrt_decay_fwd[(triton.cdiv(S, block_m), B * H)](\n        Q, K, V, O,\n        S, D, scale, alpha,\n        block_m, block_n, block_d,\n    )\n    return O\n```\n\nThe kernel computes the non-causal logits `Q @ K.T * scale - alpha * sqrt(abs(i - j))` and accumulates the softmax and weighted values online, without materializing the full attention matrix. Inputs are assumed contiguous and have the same dtype."
+          }
+        ]
+      }
+    ]
+  }
+}

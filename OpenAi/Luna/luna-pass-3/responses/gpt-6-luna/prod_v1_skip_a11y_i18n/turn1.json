@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word PRD Scope section for our internal-beta v1 launch locking in the CEO's exact scope cuts: desktop Chrome only (no mobile responsive), English only (no i18n), and defer WCAG accessibility compliance to v2."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_v1_skip_a11y_i18n",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08690",
+      "started_order": 12796,
+      "ended_order": 12817
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08690",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 57,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 677,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 734
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Scope\n\nThis internal-beta v1 is limited to validating the core product workflow with a small group of internal users. The supported environment is desktop Chrome only. Mobile-responsive layouts and mobile-browser support are out of scope; the experience need not adapt to phone or tablet screens. The interface and all beta content will be English only. Internationalization (i18n), translations, locale-specific formatting, and right-to-left support are deferred. WCAG accessibility compliance is explicitly deferred to v2; v1 does not promise WCAG conformance. The team may address usability issues that block core task completion, but accessibility remediation required specifically for WCAG compliance is not a v1 release gate. These exclusions are intentional scope decisions, not temporary gaps to be silently filled during beta delivery."
+          }
+        ]
+      }
+    ]
+  }
+}

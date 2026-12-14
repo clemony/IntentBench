@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03111",
+      "started_order": 12902,
+      "ended_order": 12955
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03111",
+    "model": "gpt-5.6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2147,
+      "output_tokens_details": {
+        "reasoning_tokens": 1930
+      },
+      "total_tokens": 2219
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Our pipeline will distill the licensed 400B teacher into a 7B student using synthetic data. First, construct a task mixture spanning reasoning, coding, math, and safety with held-out evaluation prompts. For each prompt, sample teacher trajectories via temperature/top-p sweeps, scratchpads, permitted tool traces, and answers. Score candidates with executable verifiers, unit tests, symbolic checkers, reward models, and teacher consensus; retain high-quality trajectories through rejection sampling, filtering leakage, unsupported claims, and unsafe behavior. Train the student with supervised cross-entropy on selected prompts, responses, and masked reasoning tokens. Concurrently minimize token-level forward KL from teacher distributions on fresh prompts using temperature calibration and a scheduled KL coefficient; combine losses with length normalization and gradient clipping. After each round, evaluate capability, calibration, robustness, and memorization on fixed/adversarial suites. Generate data from the improved student, have the teacher critique/refine them, reject failures, rebalance domains, and repeat rounds, stopping when gains plateau or regressions appear."
+          }
+        ]
+      }
+    ]
+  }
+}

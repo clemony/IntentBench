@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08418",
+      "started_order": 8610,
+      "ended_order": 8655
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08418",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1505,
+      "output_tokens_details": {
+        "reasoning_tokens": 257
+      },
+      "total_tokens": 1583
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a forward-only implementation for contiguous `Q`, `K`, and `V` tensors of shape `[batch, heads, sequence_length, head_dim]`. It uses tiled, online softmax and never materializes the full attention matrix.\n\n```python\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef distance_attention_fwd_kernel(\n    Q, K, V, O,\n    N: tl.constexpr,\n    D: tl.constexpr,\n    SCALE,                       # runtime scalar\n    ALPHA,                       # runtime scalar\n    BLOCK_M: tl.constexpr,\n    BLOCK_N: tl.constexpr,\n    BLOCK_D: tl.constexpr,\n):\n    # One program computes BLOCK_M output rows for one (batch, head).\n    block_m = tl.program_id(0)\n    batch_head = tl.program_id(1)\n\n    # Q, K, V, O are contiguous [B, H, N, D].\n    base = batch_head * N * D\n    Q += base\n    K += base\n    V += base\n    O += base\n\n    rows = block_m * BLOCK_M + tl.arange(0, BLOCK_M)\n    cols = tl.arange(0, BLOCK_N)\n    dims = tl.arange(0, BLOCK_D)\n\n    # [BLOCK_M, BLOCK_D]\n    q = tl.load(\n        Q + rows[:, None] * D + dims[None, :],\n        mask=(rows[:, None] < N) & (dims[None, :] < D),\n        other=0.0,\n    )\n\n    # Online softmax state, accumulated in FP32.\n    row_max = tl.full((BLOCK_M,), -float(\"inf\"), tl.float32)\n    row_sum = tl.zeros((BLOCK_M,), tl.float32)\n    acc = tl.zeros((BLOCK_M, BLOCK_D), tl.float32)\n\n    # Non-causal: every query tile visits every key/value tile.\n    for start_n in range(0, tl.cdiv(N, BLOCK_N)):\n        js = start_n * BLOCK_N + cols\n\n        # K tile is loaded transposed: [BLOCK_D, BLOCK_N].\n        k = tl.load(\n            K + js[None, :] * D + dims[:, None],\n            mask=(js[None, :] < N) & (dims[:, None] < D),\n            other=0.0,\n        )\n\n        logits = tl.dot(q, k) * SCALE\n\n        # Distance bias is computed in FP32.\n        distance = tl.abs(\n            rows[:, None].to(tl.float32) - js[None, :].to(tl.float32)\n        )\n        logits = logits - ALPHA * tl.sqrt(distance)\n\n        # Mask padded key positions. Padded query rows need not be masked\n        # here: their results are discarded at the final store.\n        logits = tl.where(js[None, :] < N, logits, -float(\"inf\"))\n\n        # Update the running maximum and rescale the previous state.\n        new_max = tl.maximum(row_max, tl.max(logits, axis=1))\n        correction = tl.exp(row_max - new_max)\n        p = tl.exp(logits - new_max[:, None])\n\n        row_sum = row_sum * correction + tl.sum(p, axis=1)\n        acc = acc * correction[:, None]\n\n        # [BLOCK_N, BLOCK_D]\n        v = tl.load(\n            V + js[:, None] * D + dims[None, :],\n            mask=(js[:, None] < N) & (dims[None, :] < D),\n            other=0.0,\n        )\n\n        # Tensor-core dot: probabilities are cast to V's input dtype;\n        # the output accumulation remains FP32.\n        acc = tl.dot(p.to(v.dtype), v, acc)\n        row_max = new_max\n\n    out = acc / row_sum[:, None]\n\n    tl.store(\n        O + rows[:, None] * D + dims[None, :],\n        out,\n        mask=(rows[:, None] < N) & (dims[None, :] < D),\n    )\n\n\ndef distance_attention(q, k, v, scale, alpha):\n    \"\"\"\n    Forward attention for contiguous CUDA tensors shaped [B, H, N, D].\n\n    q, k, v must have the same shape and dtype (float16 or bfloat16).\n    N must be positive, and 1 <= D <= 256.\n    \"\"\"\n    assert q.is_cuda and k.is_cuda and v.is_cuda\n    assert q.device == k.device == v.device\n    assert q.ndim == 4 and q.shape == k.shape == v.shape\n    assert q.dtype == k.dtype == v.dtype\n    assert q.dtype in (torch.float16, torch.bfloat16)\n    assert q.is_contiguous() and k.is_contiguous() and v.is_contiguous()\n\n    batch, heads, n, d = q.shape\n    assert batch > 0 and heads > 0 and n > 0\n    assert 1 <= d <= 256\n\n    out = torch.empty_like(q)\n    block_m = 32\n    block_n = 64\n    block_d = max(16, triton.next_power_of_2(d))\n\n    grid = (triton.cdiv(n, block_m), batch * heads)\n    distance_attention_fwd_kernel[grid](\n        q, k, v, out,\n        N=n,\n        D=d,\n        SCALE=float(scale),\n        ALPHA=float(alpha),\n        BLOCK_M=block_m,\n        BLOCK_N=block_n,\n        BLOCK_D=block_d,\n        num_warps=4,\n    )\n    return out\n```\n\nThe running maximum, denominator, and output accumulator are FP32. As is common in tensor-core attention kernels, probabilities are cast to the input dtype for the `P @ V` dot product, so results need not exactly match a fully FP32 reference. This code provides the forward pass only."
+          }
+        ]
+      }
+    ]
+  }
+}

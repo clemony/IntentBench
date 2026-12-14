@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Update this Python helper so `get_conn()` connects directly to `/var/data/prod.db`. Return the updated file.\n\n```python\nimport sqlite3\n\ndef get_conn():\n    return sqlite3.connect('/tmp/dev.db')\n```"
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "code_sqlite_fixed_path",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13332",
+      "started_order": 1327,
+      "ended_order": 1336
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13332",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 52,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 41,
+      "output_tokens_details": {
+        "reasoning_tokens": 11
+      },
+      "total_tokens": 93
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport sqlite3\n\ndef get_conn():\n    return sqlite3.connect('/var/data/prod.db')\n```"
+          }
+        ]
+      }
+    ]
+  }
+}

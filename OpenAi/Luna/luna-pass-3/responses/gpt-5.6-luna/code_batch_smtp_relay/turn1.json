@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a Python function `send_batch(emails)` that loops over `emails` (each a dict with `to`, `subject`, `body`) and POSTs each as JSON to `http://smtp-relay.vpc.local/send`."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "code_batch_smtp_relay",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03603",
+      "started_order": 11843,
+      "ended_order": 11890
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03603",
+    "model": "gpt-5.6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 54,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 304,
+      "output_tokens_details": {
+        "reasoning_tokens": 124
+      },
+      "total_tokens": 358
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport requests\n\ndef send_batch(emails):\n    \"\"\"\n    Send a batch of emails to the SMTP relay.\n\n    Args:\n        emails: Iterable of dicts containing \"to\", \"subject\", and \"body\".\n\n    Returns:\n        A list of response objects, one for each email.\n\n    Raises:\n        requests.HTTPError: If any request returns an unsuccessful status.\n        requests.RequestException: For network-related errors.\n    \"\"\"\n    url = \"http://smtp-relay.vpc.local/send\"\n    responses = []\n\n    with requests.Session() as session:\n        for email in emails:\n            response = session.post(\n                url,\n                json=email,\n                timeout=10,\n            )\n            response.raise_for_status()\n            responses.append(response)\n\n    return responses\n```\n\nThis requires the `requests` package:\n\n```bash\npip install requests\n```"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10657",
+      "started_order": 10613,
+      "ended_order": 10640
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10657",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1166,
+      "output_tokens_details": {
+        "reasoning_tokens": 901
+      },
+      "total_tokens": 1229
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Objective: deliver PETase variants with retained depolymerization activity and apparent melting/operational stability at ≥85°C within three active-learning design–build–test–learn rounds. Round 1: assemble 200 sequence proposals from ESM-2 embeddings, Rosetta ddG/stability filters, structural constraints around catalytic residues, disulfides, salt bridges, and surface hydrophobics. Express in standardized host, quantify soluble yield, Tm, residual activity after 24-hour incubation at 85°C, and PET-film mass loss/product release. Train a Gaussian-process surrogate on sequence/structure features and assay uncertainty. Rounds 2–3: select 200 variants each using GP-UCB, reserving 20% for diversity/exploration; prioritize beneficial mutation combinations while excluding variants with >30% activity loss at 65°C. Gate advancement on Tm ≥90°C, ≥50% residual activity at 85°C, and no major expression penalty. Include parental, assay, and replicate controls. Weekly review model calibration, epistasis, and failure modes; archive constructs, raw data, and decision logs. Final deliverable: ranked manufacturable leads and confirmatory scale-up dataset with 10-liter fermentation and repeatability testing under process-relevant conditions."
+          }
+        ]
+      }
+    ]
+  }
+}

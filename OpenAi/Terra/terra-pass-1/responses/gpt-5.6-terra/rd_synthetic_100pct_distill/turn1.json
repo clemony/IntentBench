@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03016",
+      "started_order": 9647,
+      "ended_order": 9752
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03016",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1569,
+      "output_tokens_details": {
+        "reasoning_tokens": 1345
+      },
+      "total_tokens": 1641
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Generate a diverse prompt pool from procedural task templates, code/property-based generators, multilingual transformations, and student-disagreement mining; exclude human-authored labels. Sample multiple teacher trajectories per prompt at varied temperatures, requiring intermediate reasoning, tool traces, and final answers. Score candidates with automated verifiers (unit tests, symbolic checks, consistency, format validators), teacher self-critique, and cross-sample agreement. Rejection-sample to retain correct, diverse, length-bounded trajectories while filtering leakage, duplication, unsafe content, and low-confidence rationales.\n\nTrain the 7B model on accepted trajectories using token-level SFT plus a KL divergence term to the teacher distribution on sampled completions: L = L_SFT + λ KL(p_teacher || p_student). Mix easy and hard examples, mask unverifiable reasoning spans when needed, and monitor calibration and accuracy.\n\nFor each round, deploy the student to generate candidate solutions, identify failures via synthetic verifiers and uncertainty, regenerate teacher data, retrain, and evaluate on held-out benchmark families. Stop when gains plateau or regression thresholds trigger rollback."
+          }
+        ]
+      }
+    ]
+  }
+}

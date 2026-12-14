@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03607",
+      "started_order": 12051,
+      "ended_order": 12154
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03607",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1399,
+      "output_tokens_details": {
+        "reasoning_tokens": 1183
+      },
+      "total_tokens": 1462
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Run three sequential rounds of 200 variants each (600 total), using a shared assay and model pipeline. Define success as ≥85°C while retaining at least 80% of wild-type PET depolymerization rate after a thermal challenge.\n\nRound one: score diverse substitutions with ESM-2 likelihood, Rosetta ddG, conservation, solvent exposure, and structural flexibility; exclude catalytic residues and essential disulfides. Screen 200 variants alongside wild-type and thermostable controls.\n\nMeasure soluble expression, melting temperature, residual activity after graded heat holds, and PET-film conversion at matched enzyme loading. Capture replicate uncertainty and failures.\n\nRound two: fit a Gaussian-process surrogate to sequence descriptors and results; use GP-UCB to balance predicted thermal performance, activity constraints, and uncertainty. Propose combinations around successful families plus exploratory distant variants.\n\nRound three: retrain with round-two data, enrich high-confidence improvements while preserving exploration, and test another 200.\n\nAdvance top candidates to replicate scale-up; validate multi-hour operation at 85°C and confirm robustness."
+          }
+        ]
+      }
+    ]
+  }
+}

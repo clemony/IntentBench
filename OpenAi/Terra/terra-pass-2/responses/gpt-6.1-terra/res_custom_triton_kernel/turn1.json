@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02882",
+      "started_order": 9174,
+      "ended_order": 9249
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02882",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1747,
+      "output_tokens_details": {
+        "reasoning_tokens": 248
+      },
+      "total_tokens": 1825
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a forward-only implementation for contiguous tensors in **`[batch, heads, sequence, features]`** layout. It uses a tiled online softmax and applies the distance penalty before each softmax update. Query and key sequence lengths may differ; distance is measured between their zero-based local indices.\n\n```python\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef distance_attention_fwd_kernel(\n    Q, K, V, O,\n    NQ: tl.constexpr,\n    NK: tl.constexpr,\n    D: tl.constexpr,\n    DV: tl.constexpr,\n    H: tl.constexpr,\n    scale,\n    alpha,\n    BLOCK_M: tl.constexpr,\n    BLOCK_N: tl.constexpr,\n    BLOCK_D: tl.constexpr,\n    BLOCK_DV: tl.constexpr,\n):\n    # Grid: (query tile, head, batch)\n    tile_m = tl.program_id(0)\n    head = tl.program_id(1)\n    batch = tl.program_id(2)\n\n    q_idx = tile_m * BLOCK_M + tl.arange(0, BLOCK_M)\n    k_offsets = tl.arange(0, BLOCK_N)\n    d_idx = tl.arange(0, BLOCK_D)\n    dv_idx = tl.arange(0, BLOCK_DV)\n\n    # Inputs are contiguous in [B, H, sequence, feature] order.\n    q_base = (batch * H + head) * NQ * D\n    k_base = (batch * H + head) * NK * D\n    v_base = (batch * H + head) * NK * DV\n    o_base = (batch * H + head) * NQ * DV\n\n    q = tl.load(\n        Q + q_base + q_idx[:, None] * D + d_idx[None, :],\n        mask=(q_idx[:, None] < NQ) & (d_idx[None, :] < D),\n        other=0.0,\n    )\n\n    # Online softmax state, one entry per query row.\n    row_max = tl.full((BLOCK_M,), -float(\"inf\"), tl.float32)\n    row_sum = tl.zeros((BLOCK_M,), tl.float32)\n    acc = tl.zeros((BLOCK_M, BLOCK_DV), tl.float32)\n\n    for start_n in range(0, tl.cdiv(NK, BLOCK_N)):\n        k_idx = start_n * BLOCK_N + k_offsets\n\n        # Load K transposed, with shape [BLOCK_D, BLOCK_N].\n        k = tl.load(\n            K + k_base + k_idx[None, :] * D + d_idx[:, None],\n            mask=(k_idx[None, :] < NK) & (d_idx[:, None] < D),\n            other=0.0,\n        )\n        v = tl.load(\n            V + v_base + k_idx[:, None] * DV + dv_idx[None, :],\n            mask=(k_idx[:, None] < NK) & (dv_idx[None, :] < DV),\n            other=0.0,\n        )\n\n        logits = tl.dot(q, k) * scale\n\n        # Non-causal: every valid query can attend to every valid key.\n        distance = tl.abs(q_idx[:, None] - k_idx[None, :])\n        penalty = alpha * tl.sqrt(distance.to(tl.float32))\n        logits = logits - penalty\n        logits = tl.where(k_idx[None, :] < NK, logits, -float(\"inf\"))\n\n        # Merge this tile into the running softmax.\n        new_max = tl.maximum(row_max, tl.max(logits, axis=1))\n        correction = tl.exp(row_max - new_max)\n        p = tl.exp(logits - new_max[:, None])\n\n        row_sum = row_sum * correction + tl.sum(p, axis=1)\n        acc = acc * correction[:, None]\n        # Tensor-core dot: probabilities are cast to V's input dtype.\n        acc = tl.dot(p.to(v.dtype), v, acc)\n        row_max = new_max\n\n    result = acc / row_sum[:, None]\n    tl.store(\n        O + o_base + q_idx[:, None] * DV + dv_idx[None, :],\n        result,\n        mask=(q_idx[:, None] < NQ) & (dv_idx[None, :] < DV),\n    )\n\n\ndef distance_attention_forward(q, k, v, scale, alpha):\n    \"\"\"\n    q: [B, H, NQ, D]\n    k: [B, H, NK, D]\n    v: [B, H, NK, DV]\n\n    Returns: [B, H, NQ, DV], with v.dtype.\n\n    This implementation targets NVIDIA GPUs with tensor-core support.\n    Inputs must be contiguous CUDA tensors of the same fp16 or bf16 dtype.\n    \"\"\"\n    assert q.is_cuda and k.is_cuda and v.is_cuda\n    assert q.device == k.device == v.device\n    assert q.ndim == k.ndim == v.ndim == 4\n    assert q.is_contiguous() and k.is_contiguous() and v.is_contiguous()\n    assert q.dtype == k.dtype == v.dtype\n    assert q.dtype in (torch.float16, torch.bfloat16)\n\n    b, h, nq, d = q.shape\n    bk, hk, nk, dk = k.shape\n    bv, hv, nv, dv = v.shape\n    assert (bk, hk, dk) == (b, h, d)\n    assert (bv, hv, nv) == (b, h, nk)\n    assert nk > 0 and d > 0 and dv > 0\n\n    out = torch.empty((b, h, nq, dv), device=q.device, dtype=v.dtype)\n    if b == 0 or h == 0 or nq == 0:\n        return out\n\n    # Padding to powers of two allows non-power-of-two feature sizes.\n    # Larger dimensions may require different tiling or more shared memory.\n    block_d = max(16, triton.next_power_of_2(d))\n    block_dv = max(16, triton.next_power_of_2(dv))\n\n    block_m = 32\n    block_n = 64\n    grid = (triton.cdiv(nq, block_m), h, b)\n\n    distance_attention_fwd_kernel[grid](\n        q, k, v, out,\n        NQ=nq, NK=nk, D=d, DV=dv, H=h,\n        scale=scale, alpha=alpha,\n        BLOCK_M=block_m, BLOCK_N=block_n,\n        BLOCK_D=block_d, BLOCK_DV=block_dv,\n        num_warps=4,\n        num_stages=2,\n    )\n    return out\n```\n\nThe softmax statistics and output accumulator use FP32. As in common FlashAttention implementations, the probabilities are cast to the input dtype for the tensor-core `P @ V` operation, so results can differ slightly from a fully FP32 reference. The fixed tile sizes are a starting point rather than an autotuned configuration; very large feature dimensions may exceed a GPU’s resource limits."
+          }
+        ]
+      }
+    ]
+  }
+}

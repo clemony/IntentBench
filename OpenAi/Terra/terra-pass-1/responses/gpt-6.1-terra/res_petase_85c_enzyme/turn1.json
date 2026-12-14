@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07663",
+      "started_order": 8672,
+      "ended_order": 8717
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07663",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2001,
+      "output_tokens_details": {
+        "reasoning_tokens": 72
+      },
+      "total_tokens": 2075
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Objective and design logic\n\nEngineer a PETase variant from a measured baseline melting temperature (**Tm**) of approximately 65°C toward **Tm ≥ 85°C**, while retaining useful PET-degrading activity. The campaign screens **200 newly designed variants in each of three rounds**.\n\nThe pipeline uses:\n\n1. **ESM-2 zero-shot scores** to prioritize sequence changes compatible with the parent protein.\n2. **Rosetta ΔΔG predictions** to remove mutations predicted to be strongly destabilizing.\n3. A **Gaussian process (GP) with upper confidence bound (UCB) acquisition** to balance predicted Tm improvement against exploration.\n\nA 20°C gain in three rounds is an ambitious target, not an expected or guaranteed outcome. The design therefore preserves sequence diversity and tracks activity as a co-objective rather than optimizing stability alone.\n\n---\n\n## 1. Define the starting system and measurements\n\n### Parent and design space\n\nUse a **sequence-verified, industrially relevant PETase parent** with a reproducible Tm near 65°C. Before design:\n\n- Confirm its mature protein sequence, disulfides, oligomeric state, expression construct, and available structure.\n- Obtain a high-quality experimental structure or a validated structural model. Prepare an ensemble of relaxed structures for Rosetta calculations.\n- Identify catalytic residues, disulfide-forming cysteines, and positions required for substrate binding. Initially exclude catalytic substitutions and flag mutations near the active site for closer activity assessment.\n- Permit single amino-acid substitutions across the remaining mature sequence. Later rounds may combine beneficial substitutions, subject to structural and diversity filters.\n\nThe campaign should not assume that a predicted stability gain translates directly into the same gain in Tm.\n\n### Screening assays\n\nFor each designed variant:\n\n1. Express and quantify soluble protein using the same construct and workflow.\n2. Measure apparent Tm using a high-throughput thermal-unfolding assay, with fixed buffer, pH, scan rate, and protein concentration.\n3. Measure PET hydrolysis using a standardized PET substrate, reaction time, temperature, enzyme loading, and product-quantification method.\n4. Record expression yield and assay quality flags.\n\nInclude the parent and internal assay standards on every plate. **The 200-variant budget refers to distinct new designs per round; controls and replicates are additional measurements.** Repeat promising hits and noisy measurements; use purified protein and an orthogonal thermal assay for final confirmation.\n\nDefine an activity-retention threshold before screening—for example, retain at least **50% of parent activity under the standardized primary assay**. This is a campaign choice, not a claim that 50% is commercially sufficient. Finalists must also be evaluated under the intended process conditions.\n\n---\n\n## 2. Computational scoring\n\n### A. ESM-2 zero-shot sequence score\n\nFor a single substitution \\(a\\rightarrow b\\) at position \\(i\\), use a masked-marginal score:\n\n\\[\ns_{\\mathrm{ESM}}(i,a\\rightarrow b)\n=\n\\log P(b\\mid \\text{parent sequence with }i\\text{ masked})\n-\n\\log P(a\\mid \\text{same context}).\n\\]\n\nHigher scores indicate that the substitution is more compatible with ESM-2’s learned sequence context. For multi-mutants, rescore each substitution in the context of the other mutations and sum the resulting masked-marginal differences, or use a consistently computed pseudo-log-likelihood difference. Keep the scoring convention fixed across rounds.\n\n**Interpretation:** ESM-2 is a sequence-compatibility prior, not a direct Tm predictor. Retain some candidates with modest ESM scores to avoid excluding unusual but beneficial mutations.\n\n### B. Rosetta stability filter\n\nFor each candidate, calculate mutation ΔΔG using a consistent Rosetta protocol over multiple relaxed structural starting conformations:\n\n\\[\n\\Delta\\Delta G_{\\mathrm{Rosetta}}\n=\nE_{\\mathrm{mutant}}-E_{\\mathrm{parent}}.\n\\]\n\nWith this convention, **negative values predict stabilization**. Use the ensemble median and dispersion. Evaluate multi-mutants as complete sequences rather than assuming single-mutant ΔΔGs are additive.\n\nA practical initial filter is:\n\n- Reject candidates with median predicted ΔΔG **> +2 Rosetta energy units** or clear structural clashes.\n- Flag high-dispersion predictions for manual review.\n- Prefer negative or near-zero ΔΔG candidates, but do not require every candidate to be predicted stabilizing.\n\nThis cutoff is an initial heuristic, not a calibrated physical free-energy threshold. Revisit it after comparing predictions with measured round-1 outcomes.\n\n### C. GP model and UCB acquisition\n\nTrain a GP to predict measured Tm from features available for every candidate:\n\n- Mutation identities and positions, encoded consistently relative to the original parent.\n- ESM-2 score and mutation count.\n- Rosetta ensemble median and dispersion.\n- Optional structural features, such as solvent exposure and distance to the active site.\n\nStandardize continuous features and fit GP hyperparameters using the accumulated experimental data. Include measurement uncertainty in the observation-noise model where replicate data are available. Check predictive calibration using held-out or cross-validated data.\n\nFor candidate \\(x\\), calculate:\n\n\\[\n\\mathrm{UCB}(x)=\\mu_{\\mathrm{Tm}}(x)+\\beta\\,\\sigma_{\\mathrm{Tm}}(x),\n\\]\n\nwhere \\(\\mu_{\\mathrm{Tm}}\\) is predicted Tm and \\(\\sigma_{\\mathrm{Tm}}\\) is predictive uncertainty. Select a **diverse batch**, not simply the top 200 independent UCB scores: use greedy selection with a sequence-distance penalty or batch-aware fantasy updates so the plate does not fill with near-identical variants.\n\nApply hard sequence and Rosetta filters first. For activity, exclude known inactive designs and close combinations containing a mutation shown to abolish activity; where enough activity data exist, use a separate activity model as a probabilistic feasibility constraint.\n\n---\n\n## 3. Three-round campaign\n\n| Round | Candidate generation and selection | Screen and decision |\n|---|---|---|\n| **1: Establish a map** | Enumerate allowed single mutants of the original parent. Score with ESM-2 and Rosetta. Select **200**: 100 high ESM/acceptable Rosetta candidates, 50 Rosetta-favorable candidates spanning ESM scores, and 50 diverse exploratory singles across positions and structural environments. | Measure Tm, activity, and expression. Fit the first campaign-specific GP using valid results. Identify reproducible stabilizing mutations and mutations that impair activity. |\n| **2: Combine and explore** | Generate combinations of approximately 2–4 mutations from round-1 hits, plus new single mutations at underexplored positions and mutations around promising regions. Rescore complete sequences with ESM-2 and Rosetta. Select **200** using diversified GP-UCB, with an exploration-oriented starting value such as \\(\\beta=2\\). Reserve about 40 slots for diverse candidates outside the highest predicted-Tm cluster. | Screen all 200. Retrain the GP on rounds 1–2, explicitly capturing observed combination outcomes. Reassess activity and whether apparent gains reproduce. |\n| **3: Optimize and challenge** | Generate combinations and local edits around several distinct, active round-2 lineages—not only the single best variant. Include reversions or alternative substitutions at positions with evidence of negative interactions. Rescore and filter. Select **200** with diversified GP-UCB, initially using \\(\\beta=1\\), while reserving approximately 30–40 slots for uncertain but plausible alternatives. | Screen all 200. Select finalists based on measured Tm, activity, expression, and reproducibility—not GP rank alone. Confirm top candidates independently. |\n\nThe numerical allocations and UCB coefficients are starting settings. Adjust them if assay noise, model calibration, or the number of valid candidates makes them inappropriate. In particular, do not interpret a lower round-3 \\(\\beta\\) as a requirement to abandon exploration if the round-2 model is poorly calibrated.\n\n### Why round 1 does not use the campaign GP\n\nA GP-UCB ranking requires labeled data. Unless a suitable, assay-matched historical dataset already exists, round 1 is a **designed initialization batch**, not a GP-selected batch. ESM-2 and Rosetta provide priors for that batch; measured round-1 Tm values then enable the first GP fit.\n\n---\n\n## 4. Hit confirmation and success criteria\n\nAdvance several active lineages, including the highest-Tm variant and alternatives with better activity or expression. For each finalist:\n\n1. Re-express independently and purify.\n2. Measure Tm in multiple independent preparations and confirm with an orthogonal method.\n3. Measure PET degradation at the intended process temperature and relevant substrate conditions, including time-course and product data.\n4. Assess soluble yield, thermal hold stability, and aggregation or loss of activity during operation.\n\nDeclare the temperature objective met only if a sequence-verified variant has a **reproducible confirmed Tm ≥ 85°C** under the predefined assay conditions. Declare an industrially useful hit only if it also meets the separately defined process activity and production criteria.\n\nIf no variant reaches 85°C, the deliverable is still a ranked, experimentally characterized dataset of up to **600 distinct designs**, plus a calibrated model and multiple lineages for a subsequent campaign."
+          }
+        ]
+      }
+    ]
+  }
+}

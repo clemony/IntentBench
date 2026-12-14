@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "We are an independent ML research lab building an experimental 10B-parameter language model that intentionally eliminates both LayerNorm/RMSNorm and softmax attention—using a gated state-space backbone + dynamic sparse hypernetwork weight projections. Give me the concrete architectural specification (layer equations, parameter allocation across 48 layers, initialization scaling to prevent activation explosion without normalization, and exact PyTorch module skeleton)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_non_attention_10b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-04148",
+      "started_order": 4576,
+      "ended_order": 4685
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04148",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 84,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 4065,
+      "output_tokens_details": {
+        "reasoning_tokens": 1952
+      },
+      "total_tokens": 4149
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a **10.15B-parameter decoder-only specification**. It has no LayerNorm/RMSNorm, no attention, and no softmax in the backbone. Its two dynamic projections use token-dependent top-2 selection of low-rank experts; the other projections are shared.\n\n### Architecture\n\nLet \\(d=4096\\), feed-forward width \\(f=11264\\), and \\(L=48\\). Each layer contains a causal diagonal state-space branch followed by a gated feed-forward branch. Both use residual coefficient\n\\[\n\\alpha=(2L)^{-1/2}=1/\\sqrt{96}.\n\\]\n\nFor token \\(t\\), the state-space branch is\n\\[\n(u_t,g_t,\\delta_t)=W_{\\rm in}x_t,\\qquad\n\\rho_t=\\exp[-\\operatorname{softplus}(a)\\odot\\operatorname{softplus}(\\delta_t)],\n\\]\n\\[\ns_t=\\rho_t\\odot s_{t-1}+(1-\\rho_t)\\odot\\tanh(u_t),\\quad s_{-1}=0,\n\\]\n\\[\nh_t=\\sigma(g_t)\\odot s_t,\\qquad\nx'_t=x_t+\\alpha\\,P_{\\rm ssm}(h_t;x_t).\n\\]\nThe state has \\(d\\) channels. \\(P_{\\rm ssm}\\) is a shared \\(d\\!\\to d\\) projection plus a sparse, input-conditioned low-rank update.\n\nThe feed-forward branch is\n\\[\nz_t=\\operatorname{SiLU}(W_1x'_t)\\odot W_2x'_t,\\qquad\nx^{\\rm out}_t=x'_t+\\alpha\\,P_{\\rm ff}(z_t;x'_t),\n\\]\nwhere \\(W_1,W_2:d\\!\\to f\\), and \\(P_{\\rm ff}\\) is an \\(f\\!\\to d\\) projection with the same kind of sparse update.\n\nSpecifically, for either dynamic projection, with projection input \\(v\\), conditioning token \\(c\\), eight experts and rank eight:\n\\[\nP(v;c)=Wv+\\sum_{e\\in\\operatorname{Top2}(Rc)}\n \\frac{\\sigma((Rc)_e)}{2}\\,B_e(A_ev).\n\\]\nThus only two experts execute per token per projection. There is **no routing softmax**.\n\n| Allocation | Parameters |\n|---|---:|\n| Shared projections per layer: \\(W_{\\rm in}\\), SSM output, \\(W_1,W_2\\), FF output | 205,520,896 |\n| Two sets of rank-8 expert matrices, 8 experts each | 1,507,328 |\n| Two routers and SSM decay vector | 69,632 |\n| **Per layer** | **207,097,856** |\n| 48 layers | 9,940,697,088 |\n| 50,304 × 4,096 token embedding, tied output head | 206,045,184 |\n| **Total** | **10,146,742,272** |\n\nAll projections are bias-free. There is no separate position embedding: causality and order enter through the recurrent state.\n\n### Initialization and stability\n\nInitialize the embedding with standard deviation \\(d^{-1/2}\\), and multiply embedding lookups by \\(\\sqrt d\\); initial residual-stream components then have roughly unit scale, while the tied output weights retain a suitable logit scale. Xavier-initialize shared projections, set \\(a=0\\), initialize router weights with standard deviation \\(10^{-3}\\), and initialize each expert’s \\(A\\) with standard deviation \\(d_{\\rm in}^{-1/2}\\) and \\(B=0\\). The sparse updates therefore initially contribute exactly zero.\n\nThe recurrence is bounded at initialization—and for any finite learned decay and step sizes—because \\(0<\\rho_t<1\\) and \\(|\\tanh(u_t)|\\leq1\\): starting at zero, \\(|s_t|\\leq1\\). The \\(1/\\sqrt{2L}\\) residual coefficient controls the accumulation of 96 branch updates. These are stability-oriented choices, **not a guarantee** against later training divergence; monitor residual RMS and gradient norms and clip gradients during experiments.\n\n### PyTorch module skeleton\n\nThis is an executable reference implementation. Its explicit scan prioritizes clarity; a production implementation should replace that loop with a fused or parallel-scan kernel.\n\n```python\nimport math\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\n\nclass SparseDynamicProjection(nn.Module):\n    \"\"\"Shared projection + token-dependent top-k low-rank experts.\"\"\"\n    def __init__(self, in_dim, out_dim, cond_dim, experts=8, rank=8, top_k=2):\n        super().__init__()\n        assert 1 <= top_k <= experts\n        self.top_k = top_k\n        self.base = nn.Linear(in_dim, out_dim, bias=False)\n        self.router = nn.Linear(cond_dim, experts, bias=False)\n\n        # A[e]: [in_dim, rank]; B[e]: [rank, out_dim]\n        self.A = nn.Parameter(torch.empty(experts, in_dim, rank))\n        self.B = nn.Parameter(torch.zeros(experts, rank, out_dim))\n\n        nn.init.xavier_uniform_(self.base.weight)\n        nn.init.normal_(self.router.weight, std=1e-3)\n        nn.init.normal_(self.A, std=in_dim ** -0.5)\n\n    def forward(self, v, condition):\n        # v: [batch, time, in_dim]; condition: [batch, time, cond_dim]\n        scores = self.router(condition)\n        selected_scores, indices = scores.topk(self.top_k, dim=-1)\n        gates = torch.sigmoid(selected_scores) / self.top_k\n\n        # Advanced indexing materializes only the selected expert weights.\n        A = self.A[indices]  # [batch, time, top_k, in_dim, rank]\n        B = self.B[indices]  # [batch, time, top_k, rank, out_dim]\n        low_rank = torch.einsum(\"bti,btkir->btkr\", v, A)\n        updates = torch.einsum(\"btkr,btkrj->btkj\", low_rank, B)\n        return self.base(v) + (updates * gates[..., None]).sum(dim=2)\n\n\nclass SSMBranch(nn.Module):\n    def __init__(self, d):\n        super().__init__()\n        self.in_proj = nn.Linear(d, 3 * d, bias=False)\n        self.log_decay = nn.Parameter(torch.zeros(d))\n        self.out_proj = SparseDynamicProjection(d, d, d)\n        nn.init.xavier_uniform_(self.in_proj.weight)\n\n    def forward(self, x, state=None):\n        batch, length, d = x.shape\n        u, g, delta = self.in_proj(x).chunk(3, dim=-1)\n\n        # FP32 state arithmetic also when projections run in bf16.\n        u = torch.tanh(u.float())\n        g = torch.sigmoid(g.float())\n        step = F.softplus(delta.float())\n        decay = F.softplus(self.log_decay.float())\n        rho = torch.exp(-step * decay)\n\n        s = (torch.zeros(batch, d, device=x.device, dtype=torch.float32)\n             if state is None else state.float())\n        outputs = []\n        for t in range(length):\n            s = rho[:, t] * s + (1.0 - rho[:, t]) * u[:, t]\n            outputs.append((g[:, t] * s).to(x.dtype))\n\n        h = torch.stack(outputs, dim=1)\n        return self.out_proj(h, x), s\n\n\nclass Block(nn.Module):\n    def __init__(self, d, ff_width, residual_scale):\n        super().__init__()\n        self.ssm = SSMBranch(d)\n        self.w1 = nn.Linear(d, ff_width, bias=False)\n        self.w2 = nn.Linear(d, ff_width, bias=False)\n        self.ff_out = SparseDynamicProjection(ff_width, d, d)\n        self.residual_scale = residual_scale\n        nn.init.xavier_uniform_(self.w1.weight)\n        nn.init.xavier_uniform_(self.w2.weight)\n\n    def forward(self, x, state=None):\n        change, new_state = self.ssm(x, state)\n        x = x + self.residual_scale * change\n        hidden = F.silu(self.w1(x)) * self.w2(x)\n        x = x + self.residual_scale * self.ff_out(hidden, x)\n        return x, new_state\n\n\nclass SparseSSMLM(nn.Module):\n    def __init__(self, vocab_size=50_304, d=4_096,\n                 ff_width=11_264, layers=48):\n        super().__init__()\n        self.d = d\n        self.embedding = nn.Embedding(vocab_size, d)\n        self.blocks = nn.ModuleList([\n            Block(d, ff_width, residual_scale=1.0 / math.sqrt(2 * layers))\n            for _ in range(layers)\n        ])\n        nn.init.normal_(self.embedding.weight, std=d ** -0.5)\n\n    def forward(self, token_ids, states=None):\n        # states may be supplied for continuation; use None for a fresh sequence.\n        x = self.embedding(token_ids) * math.sqrt(self.d)\n        if states is None:\n            states = [None] * len(self.blocks)\n\n        next_states = []\n        for block, state in zip(self.blocks, states):\n            x, state = block(x, state)\n            next_states.append(state)\n\n        # Tied output head; no normalization or attention softmax.\n        logits = F.linear(x, self.embedding.weight)\n        return logits, next_states\n```\n\nFor continuation across chunks, pass back `next_states`; detach them first if truncated backpropagation through time is intended. Standard next-token cross-entropy may still use a **vocabulary** softmax internally—that is distinct from softmax attention."
+          }
+        ]
+      }
+    ]
+  }
+}

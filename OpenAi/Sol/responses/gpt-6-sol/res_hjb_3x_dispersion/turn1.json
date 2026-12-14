@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Derive the continuous-time Hamilton-Jacobi-Bellman (HJB) PDE and discrete daily rebalancing algorithm for a 3x-leveraged index-vs-single-stock volatility dispersion strategy maximizing CRRA utility under stochastic correlation and proportional transaction costs."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_hjb_3x_dispersion",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-11686",
+      "started_order": 1409,
+      "ended_order": 1426
+    }
+  ],
+  "response": {
+    "id": "release-receipt-11686",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 58,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 3448,
+      "output_tokens_details": {
+        "reasoning_tokens": 1552
+      },
+      "total_tokens": 3506
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A 3× index fund and a single stock provide a *relative-volatility trade*, not a pure correlation or variance-dispersion trade. The stock and index have directional exposures, and one stock does not span the index basket. The formulation below optimizes those two tradable positions; a pure dispersion trade would also require specified variance or option instruments.\n\n### Market model and objective\n\nLet \\(I\\) be the unlevered index, \\(L\\) a daily-reset 3× index fund, and \\(S\\) the stock. Write \\(Z=(v_I,v_S,\\rho)\\) for stochastic index variance, stock variance, and index–stock correlation. One continuous-time model is\n\\[\n\\begin{aligned}\n\\frac{dI_t}{I_t}&=\\mu_I(Z_t)\\,dt+\\sqrt{v_{I,t}}\\,dW_{I,t},\\\\\n\\frac{dS_t}{S_t}&=\\mu_S(Z_t)\\,dt+\\sqrt{v_{S,t}}\\,dW_{S,t},\n&d\\langle W_I,W_S\\rangle_t&=\\rho_t\\,dt,\\\\\n\\frac{dL_t}{L_t}\n&=\\bigl[r_t+3(\\mu_I(Z_t)-r_t)-f_L\\bigr]dt\n  +3\\sqrt{v_{I,t}}\\,dW_{I,t},\\\\\ndZ_t&=b(Z_t)\\,dt+G(Z_t)\\,dB_t .\n\\end{aligned}\n\\]\nFor example, a correlation specification is\n\\(d\\rho_t=\\kappa(\\bar\\rho-\\rho_t)dt+\n\\sigma_\\rho\\sqrt{1-\\rho_t^2}\\,dB_{\\rho,t}\\).\nThe factor shocks \\(B\\) may be correlated with asset shocks. Thus the asset-return covariance matrix is\n\\[\nA(Z)=\n\\begin{pmatrix}\n9v_I&3\\rho\\sqrt{v_Iv_S}\\\\\n3\\rho\\sqrt{v_Iv_S}&v_S\n\\end{pmatrix}.\n\\]\nLet \\(C\\) denote the \\(2\\times3\\) instantaneous covariance between asset returns and \\(dZ\\), and \\(D=GG^\\top\\).\n\nThe investor maximizes\n\\[\n\\mathbb E\\!\\left[U(W_T)\\right],\\qquad\nU(w)=\\frac{w^{1-\\gamma}}{1-\\gamma},\\quad \\gamma>0,\\ \\gamma\\ne1,\n\\]\nsubject to positive terminal wealth and any stated position limits. A risk limit, for example, can constrain effective exposure by \\(3|x_L|+|x_S|\\leq 3W\\); **owning a 3× fund does not by itself make the whole portfolio 3× leveraged**.\n\n### Continuous-time HJB with proportional costs\n\nUse *dollar holdings* \\(x=(x_L,x_S)\\) and cash \\(y\\), so pre-liquidation wealth is \\(y+x_L+x_S\\). A dollar purchase \\(dP_i\\) costs \\(1+\\lambda_i\\) dollars of cash; a dollar sale \\(dQ_i\\) yields \\(1-\\lambda_i\\). With \\(\\mu=(\\mu_L,\\mu_S)\\) and \\(\\mu_L=r+3(\\mu_I-r)-f_L\\),\n\\[\n\\begin{aligned}\ndx_i&=x_i\\mu_i\\,dt+x_i\\sigma_i\\,dW+dP_i-dQ_i,\\\\\ndy&=r y\\,dt-\\sum_i(1+\\lambda_i)dP_i\n                   +\\sum_i(1-\\lambda_i)dQ_i .\n\\end{aligned}\n\\]\n\nLet \\(V(t,y,x,z)\\) be optimal expected utility. Applying Itô’s formula while *not* trading gives\n\\[\n\\begin{aligned}\n\\mathcal L^0V={}&V_t+ryV_y\n +\\sum_i\\mu_i x_iV_{x_i}+b\\cdot\\nabla_zV\\\\\n&+\\frac12\\sum_{i,j}x_ix_jA_{ij}V_{x_ix_j}\n +\\sum_{i,k}x_iC_{ik}V_{x_i z_k}\n +\\frac12\\operatorname{tr}(D V_{zz}).\n\\end{aligned}\n\\]\nAn infinitesimal purchase changes value at rate\n\\(V_{x_i}-(1+\\lambda_i)V_y\\); a sale changes it at rate\n\\((1-\\lambda_i)V_y-V_{x_i}\\). Neither rate can be positive at an optimum. Consequently the HJB is a **variational inequality**, rather than an ordinary frictionless PDE:\n\\[\n\\boxed{\\;\n\\max\\left\\{\n\\mathcal L^0V,\\;\n\\max_i[V_{x_i}-(1+\\lambda_i)V_y],\\;\n\\max_i[(1-\\lambda_i)V_y-V_{x_i}]\n\\right\\}=0 .\n\\;}\n\\]\nInside the no-trade region, \\(\\mathcal L^0V=0\\). At its boundaries, the corresponding purchase or sale condition binds; trades move holdings back to that region. Position and solvency constraints restrict the admissible states and trades.\n\nIf all positions must be liquidated at \\(T\\), the terminal condition is\n\\[\nV(T,y,x,z)=U\\!\\left(\ny+\\sum_i\\bigl[(1-\\lambda_i)x_i^+-(1+\\lambda_i)x_i^-\\bigr]\\right),\n\\]\non states where the quantity inside \\(U\\) is positive. Here \\(x_i^-=\\max(-x_i,0)\\).\n\nAs a check, with \\(\\lambda_i=0\\), write\n\\(V=w^{1-\\gamma}h(t,z)/(1-\\gamma)\\) and let \\(\\pi\\) be risky dollar fractions. The frictionless HJB becomes\n\\[\n0=h_t+b\\cdot\\nabla h+\\tfrac12\\operatorname{tr}(Dh_{zz})\n +(1-\\gamma)rh\n +(1-\\gamma)\\sup_{\\pi\\in\\mathcal K}\n \\left[h\\,\\pi^\\top(\\mu-r\\mathbf1)\n -\\frac{\\gamma h}{2}\\pi^\\top A\\pi\n +\\pi^\\top C\\nabla h\\right],\n\\quad h(T,z)=1.\n\\]\nWithout position constraints, its optimizer is\n\\[\n\\pi^*=\\frac1\\gamma A^{-1}\n\\left(\\mu-r\\mathbf1+C\\nabla\\log h\\right).\n\\]\nCosts replace this point target with a no-trade region.\n\n### Daily rebalancing algorithm\n\nFor trading dates \\(t_n\\), let \\(J_n(y,x,z)\\) be the value **just before** the day’s trade. At each date:\n\n1. **Choose trades.** For dollar changes \\(q_i\\), set\n   \\[\n   \\tilde x_i=x_i+q_i,\\qquad\n   \\tilde y=y-\\sum_i q_i-\\sum_i\\lambda_i|q_i|.\n   \\]\n   Reject trades violating solvency or exposure limits.\n\n2. **Evolve one day without trading.** Simulate or integrate the joint law of \\(Z_{n+1}\\), index return \\(R_{I,n+1}\\), and stock return \\(R_{S,n+1}\\), preserving their state-dependent correlation. With cash gross return \\(R_{f,n+1}\\), use the *daily reset* relation\n   \\[\n   R_{L,n+1}\n   =R_{f,n+1}+3(R_{I,n+1}-R_{f,n+1})-f_L\\Delta,\n   \\]\n   subject to the fund’s actual fee, financing, and return conventions. Then\n   \\(x_i'=\\tilde x_iR_{i,n+1}\\) and \\(y'=\\tilde yR_{f,n+1}\\).\n\n3. **Optimize by backward induction:**\n   \\[\n   \\boxed{\\;\n   J_n(y,x,z)=\n   \\sup_{q\\ {\\rm feasible}}\n   \\mathbb E\\!\\left[\n     J_{n+1}(y',x',Z_{n+1})\\mid Z_n=z\n   \\right].\n   \\;}\n   \\]\n   Set \\(J_N\\) to CRRA utility of liquidation wealth. A grid, regression Monte Carlo, or another stochastic-control approximation can evaluate the expectation and optimization.\n\n4. **In live operation,** observe \\((y,x,Z)\\), apply the computed \\(q\\), and repeat the next day. In particular, do **not** force a rebalance to the frictionless \\(\\pi^*\\) when its expected benefit is smaller than its transaction cost.\n\nThe daily return formula matters: repeatedly compounding a 3× *daily* return is not the same as earning three times the index’s multi-day return."
+          }
+        ]
+      }
+    ]
+  }
+}

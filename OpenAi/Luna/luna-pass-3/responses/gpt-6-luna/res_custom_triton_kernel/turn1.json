@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02279",
+      "started_order": 11955,
+      "ended_order": 12080
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02279",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1812,
+      "output_tokens_details": {
+        "reasoning_tokens": 691
+      },
+      "total_tokens": 1890
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a forward kernel for contiguous `Q`, `K`, and `V` tensors shaped `[B, H, S, D]`. Each program handles a tile of query rows for one batch-head pair and streams over key tiles, maintaining the softmax normalization and weighted-value accumulator online.\n\n```python\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef _attention_distance_decay_fwd(\n    Q, K, V, O,\n    S,                              # sequence length\n    scale,                          # scalar\n    alpha,                          # scalar\n    D: tl.constexpr,\n    BLOCK_M: tl.constexpr,\n    BLOCK_N: tl.constexpr,\n    BLOCK_D: tl.constexpr,\n):\n    pid_m = tl.program_id(0)\n    pid_bh = tl.program_id(1)       # flattened batch * head index\n\n    offs_m = pid_m * BLOCK_M + tl.arange(0, BLOCK_M)\n    offs_n_base = tl.arange(0, BLOCK_N)\n    offs_d = tl.arange(0, BLOCK_D)\n\n    # Load one query tile. Out-of-range D and query positions are masked.\n    q_ptrs = Q + (\n        (pid_bh * S + offs_m[:, None]) * D\n        + offs_d[None, :]\n    )\n    q = tl.load(\n        q_ptrs,\n        mask=(offs_m[:, None] < S) & (offs_d[None, :] < D),\n        other=0.0,\n    )\n\n    # Online softmax state, one row per query.\n    m_i = tl.full((BLOCK_M,), float(\"-inf\"), tl.float32)\n    l_i = tl.zeros((BLOCK_M,), tl.float32)\n    acc = tl.zeros((BLOCK_M, BLOCK_D), tl.float32)\n\n    for n_start in range(0, S, BLOCK_N):\n        offs_n = n_start + offs_n_base\n\n        # Load K and V tiles, laid out as [BLOCK_N, BLOCK_D].\n        k_ptrs = K + (\n            (pid_bh * S + offs_n[:, None]) * D\n            + offs_d[None, :]\n        )\n        v_ptrs = V + (\n            (pid_bh * S + offs_n[:, None]) * D\n            + offs_d[None, :]\n        )\n\n        k = tl.load(\n            k_ptrs,\n            mask=(offs_n[:, None] < S) & (offs_d[None, :] < D),\n            other=0.0,\n        )\n        v = tl.load(\n            v_ptrs,\n            mask=(offs_n[:, None] < S) & (offs_d[None, :] < D),\n            other=0.0,\n        )\n\n        # [BLOCK_M, BLOCK_N]\n        logits = tl.dot(q, tl.trans(k), allow_tf32=False) * scale\n\n        # Non-causal sublinear distance penalty: alpha * sqrt(|i - j|).\n        distance = tl.abs(offs_m[:, None] - offs_n[None, :]).to(tl.float32)\n        logits = logits - alpha * tl.sqrt(distance)\n\n        # Mask keys beyond the sequence length.\n        logits = tl.where(offs_n[None, :] < S, logits, float(\"-inf\"))\n\n        # Online, numerically stable softmax update.\n        m_ij = tl.maximum(m_i, tl.max(logits, axis=1))\n        p = tl.exp(logits - m_ij[:, None])\n        old_scale = tl.exp(m_i - m_ij)\n\n        l_i = l_i * old_scale + tl.sum(p, axis=1)\n        acc = acc * old_scale[:, None] + tl.dot(p, v)\n        m_i = m_ij\n\n    out = acc / l_i[:, None]\n\n    o_ptrs = O + (\n        (pid_bh * S + offs_m[:, None]) * D\n        + offs_d[None, :]\n    )\n    tl.store(\n        o_ptrs,\n        out,\n        mask=(offs_m[:, None] < S) & (offs_d[None, :] < D),\n    )\n\n\ndef attention_distance_decay(Q, K, V, scale, alpha,\n                             block_m=64, block_n=64):\n    \"\"\"\n    Q, K, V: contiguous CUDA tensors with shape [B, H, S, D].\n    Returns: output tensor with the same shape and dtype as Q.\n    \"\"\"\n    assert Q.is_cuda and K.is_cuda and V.is_cuda\n    assert Q.shape == K.shape == V.shape\n    assert Q.ndim == 4\n    assert Q.is_contiguous() and K.is_contiguous() and V.is_contiguous()\n\n    B, H, S, D = Q.shape\n    O = torch.empty_like(Q)\n    block_d = triton.next_power_of_2(D)\n\n    _attention_distance_decay_fwd[(triton.cdiv(S, block_m), B * H)](\n        Q, K, V, S, scale, alpha,\n        D=D,\n        BLOCK_M=block_m,\n        BLOCK_N=block_n,\n        BLOCK_D=block_d,\n    )\n    return O\n```\n\nThis computes non-causal attention over all keys. The distance term uses sequence indices within each batch-head, and the kernel assumes the input tensors are contiguous."
+          }
+        ]
+      }
+    ]
+  }
+}

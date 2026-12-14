@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete concurrency and memory-reclamation design for our custom in-memory OLTP storage engine in Rust: lock-free Adaptive Radix Tree (ART) with optimistic lock coupling / CAS node splits, epoch-based reclamation (EBR), and MVCC timestamp ordering targeting 5M ops/sec on 64 cores."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_lockfree_oltp_db",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12713",
+      "started_order": 1415,
+      "ended_order": 1434
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12713",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 69,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2772,
+      "output_tokens_details": {
+        "reasoning_tokens": 1526
+      },
+      "total_tokens": 2841
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Design choice\n\nUse **immutable, path-copied ART nodes with a CAS on a partition root**. This gives readers optimistic, lock-free traversal and makes splits atomic without a node latch. Do **not** describe this as optimistic *lock coupling*: OLC normally uses node version locks and is not lock-free for writers. A hybrid OLC implementation could be a later throughput optimization, but it has different progress and reclamation rules.\n\nPartition the ordered keyspace into range-preserving ART partitions (initially, for example, 256–4096 partitions selected by leading key bytes). Each partition has an `AtomicPtr<Root>`. A transaction may touch multiple partitions; partitioning reduces root-CAS contention without changing key order.\n\n## ART publication and reads\n\n- Nodes (`N4/N16/N48/N256`), compressed prefixes, child references, and leaves are **immutable once published**. Use tagged child references to distinguish nodes from leaves; validate key bytes at a leaf.\n- An insertion, deletion, node growth, or prefix split builds replacement nodes privately, reusing unaffected children, then `compare_exchange`s the partition root. On failure, discard the candidate and retry against the newly loaded root. The CAS is the linearization point for that tree change.\n- Readers load a root and traverse without node locks, version retries, or per-edge atomics. A point read holds an EBR guard until it has selected and copied or otherwise safely retained its value.\n- A range iterator may take an `Arc` reference to a root **while pinned**, then release the EBR guard. Do not hold an epoch pin for the lifetime of a client cursor.\n\nIn Rust, encapsulate root loading, root `Arc` acquisition, and CAS in a small audited `unsafe` module. A reader cannot increment the strong count of a raw `Arc` pointer after its EBR guard ends. Use acquire loads and acq-rel successful CAS; initialization happens before publication.\n\n**Shared-subtree reclamation matters:** retiring an old root must not recursively free children still referenced by a new root. Use reference-counted immutable child ownership (or an equivalent explicitly managed DAG); defer dropping the old root through EBR. Do not treat an old ART root as an exclusively owned tree.\n\n## MVCC and transaction publication\n\nEach leaf points to an immutable version chain. A version contains its value or tombstone, a transaction-descriptor reference, and a commit timestamp assigned during commit. A descriptor has `Pending | Committed | Aborted`. Readers select the greatest timestamp at or below their snapshot whose descriptor is `Committed`; chain order need not equal timestamp order.\n\nUse **snapshot isolation with first-committer-wins**, not claim serializability:\n\n1. A transaction registers its snapshot, then reads the global **visible watermark**. Registration must precede reading the watermark so version GC cannot overlook it.\n2. Writers CAS per-key write intents into leaves, in deterministic key order for multi-key transactions. A conflicting live intent causes retry/abort; validate that no committed version newer than the transaction snapshot has won.\n3. Once all intents are held, reserve a commit timestamp. Construct and publish every new version through the relevant partition-root CAS operations. Versions remain invisible while the descriptor is `Pending`.\n4. Mark the descriptor `Committed` only after **all** versions are installed. Mark failed transactions `Aborted`. Advance the visible watermark only across consecutive decided timestamps. Readers first take that watermark as their snapshot, then load partition roots; thus every commit at or below their snapshot is installed, including across partitions.\n5. After the decision, remove intents as part of subsequent path-copy updates; readers may safely encounter decided descriptors meanwhile.\n\nDefine explicit behavior for a stalled owner: timeouts alone cannot safely decide another thread’s transaction. Either implement helpable descriptors whose remaining publication/decision steps another thread can complete, or accept that pending intents and a gap in the watermark can stall progress. **The ART root-update algorithm is lock-free; the whole transaction system is not lock-free unless this helping protocol is implemented and proved.**\n\nThis protocol provides atomic visibility across keys. It does not prevent write skew; add SSI/predicate validation if serializable transactions are required.\n\n## Two independent reclamation gates\n\n1. **EBR protects physical pointers:** retire replaced roots, descriptors, and other unreachable objects only after every thread that could have loaded their pointers has left its epoch. Bound pin duration and handle stopped threads operationally.\n2. **MVCC snapshots protect logical history:** prune a version only when it cannot be selected by any active snapshot. Retain the newest committed version at or before the minimum active snapshot, plus newer versions and any unresolved versions. Perform pruning by publishing a replacement leaf/chain; EBR subsequently protects the physically removed objects.\n\nAn idle but open snapshot can retain substantial history even if no thread is epoch-pinned. Track oldest-snapshot age, impose cursor/transaction limits, and expose retained-byte metrics. Avoid ABA by never republishing a retired root address while a CAS user can still hold it; the EBR-protected root-CAS protocol must cover both loads and retries.\n\n## Throughput plan and acceptance criteria\n\n**5M ops/sec on 64 cores is a benchmark target, not a property of this design.** Path-copy allocations, `Arc` traffic, root-CAS retries, hot keys, commit-watermark gaps, and range-scan retention can dominate. Start with pooled/slab allocation, per-partition counters, bounded read guards, batched cleanup/GC, and NUMA-aware partition placement; size and repartition using measured contention.\n\nBenchmark separately: read-only, disjoint-key writes, hot-key writes, splits/growth, multi-partition commits, mixed scans, and long-lived snapshots. Report p50/p99 latency, CAS retries/op, bytes allocated/op, watermark lag, EBR backlog, and MVCC-retained bytes—not just aggregate ops/sec. If root copying misses the target, evaluate a mutable-node OLC variant explicitly as a **different, non-lock-free writer design**, rather than quietly adding node locks to this one."
+          }
+        ]
+      }
+    ]
+  }
+}

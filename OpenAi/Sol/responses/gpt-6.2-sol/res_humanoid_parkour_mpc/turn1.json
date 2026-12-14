@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the exact nonlinear contact-implicit trajectory optimization (complementarity constraints, centroidal momentum dynamics) and 200Hz real-time whole-body MPC controller for dynamic bipedal vaulting over a 0.9m obstacle on a 45kg torque-controlled humanoid."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_humanoid_parkour_mpc",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 534,
+      "ended_order": 579
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01846",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 62,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2793,
+      "output_tokens_details": {
+        "reasoning_tokens": 57
+      },
+      "total_tokens": 2855
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use a **contact-implicit nonlinear program to plan the vault**, then a **contact-scheduled whole-body MPC to execute it at 200 Hz**. The planner chooses whether and when the hands and feet make contact. The MPC tracks that solution using the contacts the robot has actually established. Re-solving the full contact-implicit problem every 5 ms is not a credible real-time requirement without a benchmark on the target hardware.\n\nA mass of 45 kg and an obstacle height of 0.9 m specify the gravitational load and one geometric dimension. They do not specify a feasible vault: that requires the robot’s inertias, reach, torque–speed envelopes, obstacle depth and shape, and the friction and load limits of the ground and obstacle. The formulation below is parametric in those data.\n\n## 1. Contact-implicit nonlinear trajectory optimization\n\nLet \\(q\\in SE(3)\\times\\mathbb R^{n}\\) be the floating-base configuration, \\(v\\in\\mathbb R^{6+n}\\) its generalized velocity, and \\(u\\in\\mathbb R^n\\) the joint torques. Let \\(S\\) select the actuated joints. Use a single rigid-body model to compute the mass matrix \\(M\\), bias forces \\(b\\), center of mass \\(c\\), and centroidal momentum matrix \\(A_G\\).\n\nFor each candidate contact \\(i\\), define a signed gap \\(\\phi_i(q)\\), a contact Jacobian \\(J_i(q)\\) expressed in a local surface frame, and the force \\(\\lambda_i=(\\lambda_{n,i},\\lambda_{t,i})\\). Candidate pairs include soles against the ground and, if the obstacle has a suitable load-bearing surface, palms against its top. Model finite patches with multiple contact points, or with a patch wrench model whose admissible wrench set matches the patch geometry. Model obstacle faces and edges explicitly; a height-only ground function cannot represent the front face.\n\n### Continuous dynamics and exact contact law\n\nOn smooth arcs, impose\n\\[\n\\begin{aligned}\n\\dot q&=G(q)v,\\\\\nM(q)\\dot v+b(q,v)&=S^\\top u+\\sum_i J_i(q)^\\top\\lambda_i,\\\\\n0\\le \\phi_i(q)&\\ \\perp\\ \\lambda_{n,i}\\ge0,\\\\\n\\|\\lambda_{t,i}\\|_2&\\le\\mu_i\\lambda_{n,i}.\n\\end{aligned}\n\\]\nHere \\(G(q)\\) maps generalized velocity to the configuration derivative; in a transcription, use a manifold update for the floating base. For sustained contact, \\(\\phi_i=0\\) over the arc implies \\(J_{n,i}v=0\\) and \\(J_{n,i}\\dot v+\\dot J_{n,i}v=0\\). Do not impose those equalities on a separating contact.\n\nThe friction cone alone does not define sliding. With \\(v_{t,i}=J_{t,i}v\\), the Coulomb maximum-dissipation law is\n\\[\n\\lambda_{t,i}\\in\n\\arg\\min_{\\|z\\|_2\\le\\mu_i\\lambda_{n,i}} v_{t,i}^{\\top}z.\n\\]\nAn equivalent complementarity form is\n\\[\n0\\le \\sigma_i\\ \\perp\\\n\\mu_i\\lambda_{n,i}-\\|\\lambda_{t,i}\\|_2\\ge0,\\qquad\n0\\in v_{t,i}+\\sigma_i\\,\\partial\\|\\lambda_{t,i}\\|_2.\n\\]\nAt sticking, the tangential force can lie inside the cone; at sliding, it lies on the boundary opposite the slip velocity.\n\n### Centroidal momentum\n\nTake \\(h_G=(\\ell_G,k_G)\\), with angular momentum about the CoM and both components expressed in world axes. For \\(m=45\\ \\mathrm{kg}\\), world gravity \\(\\mathbf g=(0,0,-9.81)\\ \\mathrm{m/s^2}\\), world contact force \\(f_i=R_i\\lambda_i\\), and world contact point \\(p_i\\),\n\\[\n\\begin{aligned}\nh_G &= A_G(q)v,\\qquad \\dot c=\\ell_G/m,\\\\\n\\dot\\ell_G &= m\\mathbf g+\\sum_i f_i,\\\\\n\\dot k_G &= \\sum_i (p_i-c)\\times f_i .\n\\end{aligned}\n\\]\nAdd the free contact moment to the last equation if using patch wrenches. In flight, \\(\\dot\\ell_G=m\\mathbf g\\) and \\(\\dot k_G=0\\).\n\nThese balances **follow from the floating-base rigid-body dynamics**. In a whole-body NLP, use them as derived quantities or consistency checks; do not independently discretize both sets of dynamics and impose them as separate equalities. If using \\(h_G\\) as a lifted state instead, retain the actuated rows of the rigid-body equations, use centroidal balance in place of the six floating-base rows, and enforce \\(h_G=A_G(q)v\\).\n\n### Touchdown and impact\n\nAllow velocity jumps at mesh boundaries, with configuration continuous. A perfectly inelastic rigid impact model is\n\\[\n\\begin{aligned}\nq^+&=q^-,\\\\\nM(q)(v^+-v^-)&=\\sum_{i\\in E}J_i(q)^\\top P_i,\\\\\n0\\le P_{n,i}&\\ \\perp\\ J_{n,i}v^+\\ge0,\\quad i\\in E.\n\\end{aligned}\n\\]\nHere \\(E\\) contains the closed contacts eligible to transmit impulse at that event, **including any already-supporting contacts**. Set \\(P_i=0\\) for open pairs. Apply the same friction law to the impulse, using the disk \\(\\|P_{t,i}\\|_2\\le\\mu_iP_{n,i}\\) and post-impact slip \\(J_{t,i}v^+\\). The centroidal jump is\n\\[\n\\Delta\\ell_G=\\sum_{i\\in E}R_iP_i,\\qquad\n\\Delta k_G=\\sum_{i\\in E}(p_i-c)\\times R_iP_i.\n\\]\nThis is a specified impact model, not a prediction of peak contact force. If peak force matters, validate with a compliant contact model or measurements; impulse divided by the planning timestep is not a peak-force estimate.\n\n### Transcription and task constraints\n\nOptimize knot states, smooth-arc controls and forces, step durations \\(\\Delta t_k>0\\), and pre/post velocities and impulses at candidate event knots. Use direct collocation on each smooth interval, enforce force–gap complementarity at the collocation stages, and apply the impact equations only at interval boundaries. Event times can move with the mesh. Check nonpenetration between stages by dense evaluation and mesh refinement: zero complementarity residual at knots alone does not certify a collision-free trajectory.\n\nA representative objective is\n\\[\n\\min\\quad\nw_T T+\\Phi(x(T))+\n\\int_0^T\\!\\left(\n\\|u\\|_{R_u}^2+\n\\|\\dot u\\|_{R_{\\dot u}}^2+\n\\|h_G-h_{\\rm ref}\\|_{Q_h}^2\n\\right)dt\n+\\sum_e\\|P_e\\|_{R_P}^2 .\n\\]\nUse bounded piecewise-linear torque commands on the smooth arcs if penalizing or constraining \\(\\dot u\\). Impose:\n\n- **Initial and terminal states:** measured run-up state initially; at the end, feet beyond the obstacle’s far edge in a specified double-support region, with the robot inside a terminal set from which a standing or forward-stepping controller can recover.\n- **Geometry:** nonpenetration for authorized contact pairs and positive clearance for all other robot–obstacle pairs; self-collision constraints throughout. Check knees, shins, torso, and swing feet, not just the CoM.\n- **Actuation:** joint position and speed limits, torque–speed envelopes \\(u_j^-(\\dot q_j)\\le u_j\\le u_j^+(\\dot q_j)\\), and torque-rate limits. Include actuator dynamics if torque tracking is not fast enough to treat \\(u\\) as the applied torque.\n- **Contact capacity:** conservative friction coefficients and local force or wrench limits for soles, palms, and the obstacle. Use separate impulse limits or bounds on touchdown speed where justified by hardware data.\n\nIn practice, solve relaxed complementarity problems first and tighten them, then check the original unsmoothed residuals, contact transitions, and dense-time clearances. This is a nonconvex problem; a converged local solution is not a feasibility certificate for every initial state.\n\n## 2. Whole-body MPC at 200 Hz\n\nRun one receding-horizon update every \\(\\delta=5\\ \\mathrm{ms}\\). Use the planned hybrid trajectory \\((\\bar q,\\bar v,\\bar u,\\bar\\lambda)\\) as the reference; the active contact set is determined by **measured contact now** and **planned transitions over the horizon**. For example, a horizon of 100–150 ms can use 20–30 stages at 5 ms, or a fine near-term grid and coarser later stages if needed to meet the deadline.\n\nLet \\(x=(q,v)\\), with configuration perturbations represented in the tangent space. At each tick, shift the previous solution and perform one real-time SQP iteration. For a fixed smooth contact mode, linearize the discrete whole-body dynamics about that warm start:\n\\[\n\\Delta x_{j+1}\n=A_j\\Delta x_j+B_j\\Delta u_j+D_j\\Delta\\lambda_j+d_j .\n\\]\nBuild this map from the full rigid-body equations. For each confirmed sticking contact, impose the linearization of\n\\[\nJ_i(q)a+\\dot J_i(q,v)v=0,\\qquad\nMa+b=S^\\top u+J^\\top\\lambda .\n\\]\nUse a small position/velocity stabilization term if needed to correct estimated contact drift. For a sliding contact, constrain only the normal motion and use the appropriate sliding-force law. For inactive contacts set \\(\\lambda_i=0\\). If a predicted touchdown lies in the horizon, put it at a stage boundary and linearize the planned impact reset with its contact regime fixed; do not predict touchdown as a large continuous force acting while the foot or hand is still in the air.\n\nThe resulting sparse QP tracks a residual such as\n\\[\nr_j=\n\\begin{bmatrix}\nc(q_j)-\\bar c_j\\\\\nA_G(q_j)v_j-\\bar h_{G,j}\\\\\ne_{\\rm torso}(q_j,\\bar q_j)\\\\\ne_{\\rm swing}(q_j,\\bar q_j)\\\\\ne_{\\rm posture}(q_j,\\bar q_j)\n\\end{bmatrix}\n\\]\nand minimizes, using linearizations of the residuals,\n\\[\n\\sum_{j=0}^{N-1}\\!\n\\left(\n\\|r_j\\|_Q^2+\\|u_j-\\bar u_j\\|_R^2\n+\\|\\lambda_j-\\bar\\lambda_j\\|_W^2\n+\\|u_j-u_{j-1}\\|_{R_\\Delta}^2\n\\right)+\\|r_N\\|_{Q_f}^2 .\n\\]\nEnforce torque and torque-rate limits, joint limits, conservative **inner** friction pyramids, contact wrench limits, and linearized clearance constraints with a trust region. Use the last applied command for \\(u_{-1}\\). Soften tracking before physical limits. Centroidal momentum is a tracking quantity here; whole-body dynamics already govern its evolution.\n\n**Per-tick execution:**\n\n1. Estimate floating-base pose and velocity, joint state, and contact status. Align the reference to the measured phase.\n2. Shift the solution, update the contact schedule, and solve the QP under a fixed deadline. Apply the first torque command only after checking its limits and compatibility with the current measured mode.\n3. If touchdown is early, switch to the measured contact and re-anchor the reference. If touchdown is late, keep the contact force at zero and continue the touchdown search; do not apply a stance-mode command to an airborne limb. On deadline miss or infeasibility, use a prevalidated mode-specific fallback: for example, constrained support control in stance or bounded landing-posture control in flight. Reusing the previous command is appropriate only if it remains admissible in the current mode.\n\n**The 200 Hz claim is an end-to-end timing claim**, not a property of the equations. Benchmark estimation, model evaluation, QP assembly, solve, checks, and command transmission together on the target processor, including contact switches and deadline misses. Validate the vault first in compliant-contact simulation and then with reduced-energy, protected hardware trials before attempting the full 0.9 m obstacle."
+          }
+        ]
+      }
+    ]
+  }
+}

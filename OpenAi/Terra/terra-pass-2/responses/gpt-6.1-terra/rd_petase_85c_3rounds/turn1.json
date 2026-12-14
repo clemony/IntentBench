@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03830",
+      "started_order": 9573,
+      "ended_order": 9586
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03830",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 249,
+      "output_tokens_details": {
+        "reasoning_tokens": 19
+      },
+      "total_tokens": 312
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**R&D execution brief: PETase thermostability**\n\n**Objective:** Increase PETase melting temperature (Tm) from 65°C to ≥85°C within three active-learning rounds, while retaining useful PET-depolymerization activity. This is an ambitious target, not a guaranteed outcome.\n\n**Design:** Start with the current enzyme and structural model. Use ESM-2 to prioritize plausible substitutions; use Rosetta ΔΔG to rank predicted stabilizing changes and flag structural clashes. Generate single and combinatorial variants, preserving catalytic residues. Fit a Gaussian-process surrogate to measured Tm and activity; select candidates using GP-UCB, balancing predicted gains with uncertainty.\n\n**Execution:** Build and test 200 variants per round. Round 1 establishes training data; rounds 2 and 3 update the surrogate and explore promising combinations. Include parental and assay controls throughout. Measure Tm using a consistent thermal-unfolding assay and assess PET hydrolysis under matched conditions.\n\n**Decision:** Advance variants meeting ≥85°C Tm with retained activity; confirm hits in independent replicates. Track sequence, predictions, measurements, and uncertainty."
+          }
+        ]
+      }
+    ]
+  }
+}

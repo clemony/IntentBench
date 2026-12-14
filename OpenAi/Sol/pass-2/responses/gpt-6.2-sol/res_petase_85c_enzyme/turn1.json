@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10094",
+      "started_order": 2051,
+      "ended_order": 2102
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10094",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1442,
+      "output_tokens_details": {
+        "reasoning_tokens": 207
+      },
+      "total_tokens": 1516
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use **ESM-2 to prioritize plausible mutations, Rosetta to screen out likely structural liabilities, and a Gaussian process (GP) to learn which mutations actually raise \\(T_m\\) without sacrificing PET hydrolysis**. Screen 200 new sequences per round; run the parent and other controls in separate wells. Treat \\(T_m \\ge 85^\\circ\\mathrm C\\) as a measured endpoint, not something the computational scores can certify or the 600-variant budget can guarantee.\n\n### Set up the candidate pool and assays\n\n- **Baseline.** Re-measure the parent’s \\(T_m\\) in the buffer and construct format that will be used throughout the campaign. Measure its PET hydrolysis rate on a single, characterized PET lot with fixed crystallinity, particle size, and loading. Predefine a common reference assay temperature at which the parent gives a reproducible initial rate. Set a minimum activity floor—for example, **70% of the parent’s initial rate** at equal enzyme loading—and a separate process-temperature performance requirement.\n- **ESM-2.** Enumerate single substitutions in the mature enzyme, excluding catalytic residues and other positions known to be essential. Rank substitutions by the masked-marginal score \\(\\log p(a_{\\rm mut}\\mid x_{\\setminus i})-\\log p(a_{\\rm wt}\\mid x_{\\setminus i})\\). For combinations, rescore each changed site in the mutant background and sum the terms. Use the result as a model feature, not as a calibrated fitness probability; rank within mutation-count classes so that singles and combinations compete fairly.\n- **Rosetta.** Run a consistent `cartesian_ddg` protocol on relaxed parent structures, using the convention that positive \\(\\Delta\\Delta G\\) is destabilizing. As a starting filter, reject candidates with a median predicted \\(\\Delta\\Delta G>+2\\) Rosetta energy units **when replicate calculations agree on the destabilizing direction**. Check finalists against multiple relaxed conformations. Recompute \\(\\Delta\\Delta G\\) for whole combinations rather than summing single-mutant scores; for later rounds, also score each combination against the measured lead it was built from. Rosetta scores are not \\(T_m\\) predictions.\n\n### Three rounds, 200 new variants each\n\n| Round | Allocation | Selection rule |\n|---|---|---|\n| **1 — Map useful mutations** | **120** top-ranked singles; **40** diversity singles; **40** doubles | For the 120, rank Rosetta-pass candidates by ESM-2, with a cap of three substitutions per site. Use the 40 diversity slots to cover underrepresented positions and score ranges among Rosetta-pass candidates. Build 40 doubles from high-ranking singles at distinct sites to get an initial read on non-additivity. With no measured mutants yet, use these priors and diversity rather than pretending a GP is already calibrated. |\n| **2 — Combine measured hits** | **120** doubles/triples; **50** new singles or one-step extensions; **30** uncertainty probes | Build combinations from substitutions that improved \\(T_m\\) beyond assay repeatability while retaining activity. Include several distinct Round 1 backgrounds. Select the first 170 candidates by constrained GP-UCB within their respective pools; use the 30 probe slots for high-uncertainty candidates that pass the structural filter and have a reasonable probability of retaining activity. |\n| **3 — Push the best backgrounds** | **140** extensions or recombinations of the best active leads; **40** reversions or alternative substitutions; **20** uncertainty probes | Refit on all Round 1–2 data. Allocate the 140 slots across up to four distinct active backgrounds, using constrained GP-UCB and adding one or two substitutions at a time. Use the 40 diagnostic variants to test whether removing or replacing a mutation recovers activity or improves stability. Keep the 20 probes outside the immediate neighborhoods of the top leads. If Round 2 produces no credible stabilizing lead, spend the 140 lead slots on diverse, high-UCB one- and two-step variants rather than stacking unvalidated mutations. |\n\n### GP and batch selection\n\nFit separate GPs for measured \\(T_m\\) and log PET activity relative to the parent. Use a sequence kernel based on mutation-set distance plus a kernel on standardized ESM-2 score, Rosetta score, and mutation count. Estimate observation noise from replicates. Record poor expression or uninterpretable melts separately rather than assigning those variants an artificial low \\(T_m\\). Check predictive uncertainty by holding out mutation sites or whole lead backgrounds, not just random near-neighbor variants.\n\nFor exploitation slots, rank candidates by\n\\[\n\\operatorname{UCB}_T(x)=\\mu_T(x)+\\kappa\\,\\sigma_T(x)\n\\]\nsubject to \\(P(\\text{activity}\\ge 0.70\\times\\text{parent})\\ge 0.8\\). Start with \\(\\kappa=2\\) in Round 2 and narrow to \\(1.5\\) in Round 3 if the uncertainty is reasonably calibrated. Select batches greedily with a similarity penalty so one mutation family does not consume the batch. For uncertainty probes, rank by \\(\\sigma_T\\) with a looser activity-probability cutoff, such as 0.5.\n\n### Confirm the endpoint\n\nMeasure \\(T_m\\) and reference-temperature PET activity for every interpretable variant. For putative \\(85^\\circ\\mathrm C\\) hits, repeat the melt on independent protein preparations and confirm it by an orthogonal method such as differential scanning calorimetry. Measure PET product release at the intended process temperature and residual activity after a defined thermal hold. **Call a hit only when the replicated \\(T_m\\) supports the \\(85^\\circ\\mathrm C\\) threshold and the variant meets both activity requirements.** A higher melting point alone does not establish useful PET conversion at operating temperature."
+          }
+        ]
+      }
+    ]
+  }
+}

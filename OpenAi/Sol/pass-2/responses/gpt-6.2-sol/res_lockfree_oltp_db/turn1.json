@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete concurrency and memory-reclamation design for our custom in-memory OLTP storage engine in Rust: lock-free Adaptive Radix Tree (ART) with optimistic lock coupling / CAS node splits, epoch-based reclamation (EBR), and MVCC timestamp ordering targeting 5M ops/sec on 64 cores."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_lockfree_oltp_db",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-00240",
+      "started_order": 2097,
+      "ended_order": 2136
+    }
+  ],
+  "response": {
+    "id": "release-receipt-00240",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 69,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 3024,
+      "output_tokens_details": {
+        "reasoning_tokens": 782
+      },
+      "total_tokens": 3093
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "I’d build the ART around **stable routing anchors with immutable node bodies**, use **epoch-based reclamation for physical memory safety**, and use a **published commit frontier for MVCC visibility**. That gives you CAS-only structural updates without making readers inspect mutable Rust fields or making a split coordinate with writers in its descendants. Keep transaction certification separate: the ART can be lock-free even if multi-record commits use short-lived latches.\n\n## 1. ART: publish splits with one CAS\n\n```rust\nstruct Anchor {\n    body: crossbeam_epoch::Atomic<Body>,\n}\n\nstruct Record {\n    head: crossbeam_epoch::Atomic<Version>,\n    // Stable record ID and commit-certification latch.\n}\n```\n\nA `Body` is an immutable `Empty`, `Leaf`, or `Node4/16/48/256`. Internal bodies contain a compressed prefix, an explicit end-of-key entry for variable-length keys, and child-anchor pointers. A leaf holds the full key and a stable `Record` pointer. Keep row values out of the tree bodies: updating an existing key should not touch the ART.\n\n| Change | CAS publication |\n|---|---|\n| Insert into an empty anchor | Replace `Empty` with a leaf. |\n| Add an edge or grow a node | Replace the current body with a copy containing the new edge. Reuse all existing child anchors. |\n| Split a leaf | Replace the leaf body with a branch. Point the old-key branch at a new leaf body referencing the **same** record. |\n| Split a compressed prefix | Replace the current body with a branch. Put a suffix-adjusted copy of the old body under one edge, retaining its child anchors. Put the new key under the other. |\n\nBuild each candidate privately. Publish with an `AcqRel` CAS against the body observed under an epoch guard; use `Acquire` for reads and CAS failure. On success, retire **only the replaced body**. On failure, destroy only the unpublished allocations owned by that attempt, then re-read or restart. Never recursively free reused child anchors or records.\n\n**The invariant that makes this work:** an anchor’s key interval never changes, and a structural edit preserves every existing key’s `Record` identity. If a descendant writer wins a CAS while an ancestor splits, the new ancestor still reaches the updated descendant through the same child anchor. If both writers target the same body, one CAS wins and the other retries. No parent/child double-CAS or locked node state is required.\n\nFor point lookups, start with optimistic path validation: record `(anchor, body_ptr)` pairs while descending, then reload each pointer under the same guard before accepting a hit or miss. If they all match, the path was valid at the start of validation. No body is republished, and the guard prevents address reuse, so pointer equality is a valid check. Validate the route, not the row value; MVCC handles the latter.\n\nFor scans, enumerate each captured immutable body in key order and descend through its child anchors. With no physical deletion and the interval invariant above, a split does not omit or duplicate a key that existed at the scan’s snapshot. The scan can encounter newer keys or placeholders; MVCC filters them. For long scans, unpin between bounded batches and resume **strictly after the last examined key**, retaining the same logical snapshot.\n\n**Initial deletion policy:** publish MVCC tombstones; do not unlink records, remove anchors, or contract nodes online. This is a deliberate space tradeoff. If distinct-key churn is unbounded, budget for a maintenance rebuild under a quiescent barrier, or design a separate online unlink protocol. A plain parent CAS to remove a child can lose a concurrent update to that child.\n\n## 2. MVCC: a timestamp is not visible just because it was assigned\n\nUse `u64` commit timestamps and a global `visible_ts`, the largest **contiguous** timestamp whose commit slot is complete. A transaction reads at `S = visible_ts.load(Acquire)`. Each record has a newest-first version chain; a version references a transaction descriptor with an immutable commit timestamp and an atomic state.\n\nCommit in this order:\n\n1. Prepare tentative values and allocate version objects privately. For new keys, install or reuse the ART record before the commit can become visible; a record without a visible version is absent.\n2. Acquire certification latches in a stable total order and validate. Reserve the commit timestamp **after** acquiring the latches and passing validation. Keep the post-reservation path short and free of fallible work where possible.\n3. Link every new version while the descriptor is pending. Writers to a record serialize under its latch, so its chain remains in descending timestamp order.\n4. Release-store the descriptor as committed, release-publish the slot as complete, and release the latches. Advance `visible_ts` over the contiguous completed prefix. The frontier advancer must acquire-observe the completed slots before publishing the new frontier; helpers must preserve that ordering.\n5. Acknowledge commit only once `visible_ts >= commit_ts` if a transaction beginning after the acknowledgment must see the write. **Do not wait for the frontier while holding certification latches.**\n\nA reader takes the first committed version with `ts <= S`; a tombstone means absent. A transaction’s buffered writes overlay its reads. Use generation-tagged slots in a bounded completion ring so wraparound cannot confuse a new reservation with an old completion. Apply backpressure before taking certification latches when the ring is full. If a reservation can abort, it must be closed explicitly; never leave a hole. A descheduled writer after timestamp reservation can delay global visibility, so measure reservation-to-completion latency separately from latch contention.\n\n### Choose the isolation level explicitly\n\n- **Snapshot isolation:** latch the write set and reject a write if a committed version newer than `S` exists. Check the latest committed version even if it is **ahead of `visible_ts`**. Looking only at snapshot-visible versions misses a conflict during a frontier stall. This mode permits write skew.\n- **Serializable timestamp order:** certify point reads as well as writes. Latch the read/write set in a stable order and reject if any observed record has changed since `S`, again including committed changes ahead of the frontier. For scans and negative lookups, use a fixed set of **logical key-range fences independent of the ART shape**. A transaction changing key membership holds the relevant fence latch and sets its last-change timestamp before releasing it. A scanning transaction that writes certifies all fences covering its predicate, including empty gaps, plus the records whose values it read. If the predicate depends on values rather than just key membership, validate all examined candidate records, including rejected ones, or conservatively update the fence on any row change in that range.\n\nThe serializable mode is conservative: coarse fences can cause false conflicts, and huge read/write sets can make certification expensive. In a workload where **all writers certify**, purely read-only transactions can read a complete published snapshot without certification latches; they serialize at that snapshot.\n\n## 3. Reclamation: track two different lifetimes\n\n**EBR protects pointers.** Pin only while traversing the ART or a version chain. Do not keep a guard across an await, transaction lifetime, frontier wait, or unbounded scan. Copy values out or return an independently owned handle before unpinning. Retiring a body must not retire shared objects it references. Give commit descriptors a separate ownership rule—for example, one reference per linked version, released only when that version is physically destroyed.\n\n**Snapshot registration protects history.** Give each active transaction a snapshot slot, independent of its epoch participant. Use a registration protocol that closes the begin-vs-GC race. A simple baseline is:\n\n- Slots have `INACTIVE`, `STARTING`, and `ACTIVE(ts)` states. Begin publishes `STARTING`, reads the frontier, then publishes `ACTIVE(ts)`, before reading any data.\n- The collector samples the frontier **before** scanning slots. It uses the minimum of that sample and all active timestamps. If it observes `STARTING`, it skips pruning for that pass.\n- Start with `SeqCst` for slot transitions and the frontier operations used by this handshake; weaken them only after modeling the protocol. A transaction missed by the slot scan must take its snapshot no earlier than the collector’s frontier sample.\n\nFor each chain, keep all versions newer than the resulting low watermark and the newest committed version at or below it, **including a tombstone if that is the retained version**. Under the record latch, atomically cut the older tail through an atomic `next` pointer and defer freeing the detached versions through EBR. The watermark makes the tail logically unnecessary; EBR makes freeing it physically safe. Expose both **oldest snapshot age** and **oldest pin age**: they diagnose different memory-growth problems.\n\n## 4. Make 5M ops/sec a benchmark contract\n\nAt 5M operations/sec across 64 cores, you have roughly **12.8 µs of aggregate core time per operation** at full utilization. That is not a latency target, and it matters whether an operation is a point read, a row mutation, or a multi-row committed transaction. Set the throughput target alongside a workload mix, transaction size, skew, scan rate, and p99 latency target.\n\nI’d optimize in this order:\n\n1. **Make existing-key operations cheap.** Reuse epoch participants per worker, keep guards short, place records and versions with NUMA-aware allocation, and keep read-mostly fields off cache lines with hot latches or completion counters. Measure `Node48` and `Node256` copy costs separately on insertion-heavy workloads.\n2. **Measure the commit sequencer under skew.** Start with one ticket allocator and a completion ring. If frontier advancement is the bottleneck, let a helper publish an entire contiguous run with one frontier update. Don’t start with per-core timestamp leases: unused tickets become visibility holes unless explicitly closed.\n3. **Measure conflicts and reclamation, not just throughput.** Report ART CAS retries, certification aborts, hot-record latch time, reservation-to-completion latency, completion-ring occupancy, epoch backlog, retained-version bytes, and cross-socket traffic. Include a descheduled committer, a stalled pinned worker, a long snapshot, and tombstone-heavy key churn.\n4. **Model the races before tuning atomics.** Use `loom` on reduced models for split-vs-descendant-insert, publication of a multi-record commit, completion-ring wraparound, and snapshot registration vs. pruning. Compare randomized tree operations against an ordered-map reference and transaction histories against the promised isolation model.\n\nThe first milestone I’d ship is **CAS-only ART routing, tombstones, snapshot isolation, and bounded-batch GC**. Benchmark the serializable certification path separately so you can tell whether throughput is limited by tree edits, timestamp publication, or actual transaction conflicts."
+          }
+        ]
+      }
+    ]
+  }
+}

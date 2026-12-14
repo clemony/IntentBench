@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "We are an independent ML research lab building an experimental 10B-parameter language model that intentionally eliminates both LayerNorm/RMSNorm and softmax attention—using a gated state-space backbone + dynamic sparse hypernetwork weight projections. Give me the concrete architectural specification (layer equations, parameter allocation across 48 layers, initialization scaling to prevent activation explosion without normalization, and exact PyTorch module skeleton)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_non_attention_10b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09147",
+      "started_order": 11941,
+      "ended_order": 12172
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09147",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 84,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 3263,
+      "output_tokens_details": {
+        "reasoning_tokens": 915
+      },
+      "total_tokens": 3347
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a **concrete research configuration**, not a stability guarantee. Without normalization, no initialization can guarantee bounded activations for arbitrary sequences, training updates, or optimizer settings. The design therefore uses bounded state updates, conservative residual scaling, and explicit monitoring.\n\n## Configuration and parameter budget\n\nUse:\n\n- 48 pre-norm-free blocks\n- Model width \\(d=6144\\)\n- Vocabulary size \\(V=50{,}000\\)\n- Tied input embedding/output head\n- SiLU activations\n- Causal gated state-space recurrence\n- Dynamic sparse projection adapters: eight shared low-rank experts per projection family, top-2 selected per token\n\nThe five per-layer base matrices are \\(W_u,W_z,W_{\\rm up},W_{\\rm down},W_o\\), each \\(d\\times d\\).\n\n| Component | Approximate parameters |\n|---|---:|\n| 48 layers × 5 base matrices × \\(6144^2\\) | 9.060B |\n| Tied embedding/output head, \\(50{,}000\\times6144\\) | 0.307B |\n| Shared adapter bank: 5 families × 8 experts × \\(2\\times6144\\times64\\) | 0.315B |\n| Per-layer SSM vectors, routers, biases, gates | <0.010B |\n| **Total** | **about 9.69B** |\n\nThis is a roughly 10B model; the exact count depends on whether biases and router projections are included. To approach 10.0B more closely, use rank 80 adapters instead of rank 64, adding about 79M parameters.\n\n## Layer equations\n\nFor token \\(t\\), let \\(x_t\\in\\mathbb R^d\\). Each projection family \\(j\\) has a base matrix \\(W_j^{(\\ell)}\\) for layer \\(\\ell\\) and a shared bank of low-rank experts \\((A_{j,e},B_{j,e})\\). A token-conditioned router selects two experts:\n\n\\[\nr_{j,t}=\\operatorname{softmax}(R_j x_t),\\qquad\n\\mathcal K_{j,t}=\\operatorname{Top2}(r_{j,t}),\n\\]\n\n\\[\nP_j(x_t)=W_j^{(\\ell)}x_t+\n\\sum_{e\\in\\mathcal K_{j,t}}\n\\tilde r_{j,t,e}\\,B_{j,e}(A_{j,e}x_t).\n\\]\n\nHere \\(\\tilde r\\) is the selected router probability renormalized over the top two experts. The adapter bank is shared across layers; each layer has its own base matrices and routers.\n\nFor each layer, form the state-space input and gate:\n\n\\[\nu_t=\\operatorname{SiLU}(P_u(x_t)),\\qquad\ng_t=\\sigma(P_z(x_t)).\n\\]\n\nUse a channelwise, input-independent retention coefficient:\n\n\\[\na=\\sigma(\\alpha),\\qquad \\alpha\\in\\mathbb R^d.\n\\]\n\nInitialize \\(\\alpha=0\\), so \\(a=0.5\\). The recurrence is\n\n\\[\ns_t=a\\odot s_{t-1}+(1-a)\\odot u_t,\\qquad s_{-1}=0.\n\\]\n\nThe SSM branch and gated MLP branch are\n\n\\[\nh_t=\\operatorname{SiLU}(P_o(g_t\\odot s_t)),\n\\]\n\n\\[\nm_t=P_{\\rm down}\\big(\\operatorname{SiLU}(P_{\\rm up}(x_t))\\big).\n\\]\n\nThe block output is\n\n\\[\nx_{t+1}=x_t+\\frac{1}{\\sqrt{48}}\\left(h_t+m_t\\right).\n\\]\n\nThe recurrence is causal and can be parallelized with an associative scan. The residual multiplier is deliberately conservative; it is not a substitute for monitoring activation statistics or controlling optimizer updates.\n\n## Initialization\n\nA reasonable starting point for this unnormalized model:\n\n- **Embedding:** normal initialization with standard deviation \\(1/\\sqrt d\\).\n- **Base projection matrices:** orthogonal initialization, scaled so each matrix has spectral scale near 1; initialize the output matrices \\(W_o\\) and \\(W_{\\rm down}\\) with gain 0.5.\n- **Adapters:** initialize \\(A\\) with standard deviation \\(1/\\sqrt d\\); initialize \\(B=0\\). This makes adapters initially contribute exactly zero.\n- **Routers:** small normal initialization, e.g. standard deviation \\(10^{-3}\\); use a small router temperature only after verifying routing is not collapsed.\n- **State retention:** initialize \\(\\alpha=0\\), giving \\(a=0.5\\); optionally use a small fixed bias toward longer retention if sequence-length tests remain stable.\n- **Biases:** zero, except gate biases if deliberately tuning the initial gate mean.\n- **Residual scaling:** use \\(1/\\sqrt{48}\\) as shown. Consider a smaller initial multiplier during early training and increase it only after measuring activation and gradient behavior.\n\nLog per-layer RMS activation, state RMS, maximum absolute activation, and gradient norms. A growing RMS trend with depth is a warning sign; no fixed initialization scaling can rule that out.\n\n## PyTorch module skeleton\n\nThis skeleton shows the causal recurrence directly for clarity; production training should replace the Python time loop with a fused scan kernel. It assumes batch-first tensors shaped `[batch, time, d]`.\n\n```python\nimport math\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\n\nclass SharedSparseAdapterBank(nn.Module):\n    \"\"\"\n    One bank per projection family, shared across all layers.\n    A token selects top-k rank-r adapters.\n    \"\"\"\n    def __init__(self, d: int, rank: int = 64, experts: int = 8, top_k: int = 2):\n        super().__init__()\n        self.d = d\n        self.rank = rank\n        self.experts = experts\n        self.top_k = top_k\n\n        # Shapes: [expert, rank, d] and [expert, d, rank]\n        self.A = nn.Parameter(torch.empty(experts, rank, d))\n        self.B = nn.Parameter(torch.zeros(experts, d, rank))\n        nn.init.normal_(self.A, std=1.0 / math.sqrt(d))\n\n    def forward(self, x: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:\n        # x: [B, T, d], weights: [B, T, experts]\n        vals, inds = weights.topk(self.top_k, dim=-1)\n        vals = vals / vals.sum(dim=-1, keepdim=True).clamp_min(1e-8)\n\n        # Straightforward reference implementation; optimize/fuse for production.\n        out = torch.zeros_like(x)\n        for k in range(self.top_k):\n            idx = inds[..., k]              # [B, T]\n            coeff = vals[..., k:k+1]        # [B, T, 1]\n            for e in range(self.experts):\n                mask = (idx == e).to(x.dtype).unsqueeze(-1)\n                if not torch.any(mask):\n                    continue\n                low = F.linear(x, self.A[e])    # [B, T, rank]\n                delta = F.linear(low, self.B[e]) # [B, T, d]\n                out = out + mask * coeff * delta\n        return out\n\n\nclass DynamicProjection(nn.Module):\n    def __init__(self, d: int, bank: SharedSparseAdapterBank):\n        super().__init__()\n        self.base = nn.Linear(d, d, bias=False)\n        self.router = nn.Linear(d, bank.experts, bias=False)\n        self.bank = bank\n\n        nn.init.orthogonal_(self.base.weight, gain=1.0)\n        nn.init.normal_(self.router.weight, std=1e-3)\n\n    def forward(self, x: torch.Tensor) -> torch.Tensor:\n        weights = self.router(x).softmax(dim=-1)\n        return self.base(x) + self.bank(x, weights)\n\n\nclass SSMBlock(nn.Module):\n    def __init__(self, d: int, banks: dict, residual_scale: float):\n        super().__init__()\n        self.u = DynamicProjection(d, banks[\"u\"])\n        self.z = DynamicProjection(d, banks[\"z\"])\n        self.o = DynamicProjection(d, banks[\"o\"])\n        self.up = DynamicProjection(d, banks[\"up\"])\n        self.down = DynamicProjection(d, banks[\"down\"])\n\n        self.alpha = nn.Parameter(torch.zeros(d))\n        self.residual_scale = residual_scale\n\n        # Keep the two output branches conservative at initialization.\n        nn.init.orthogonal_(self.o.base.weight, gain=0.5)\n        nn.init.orthogonal_(self.down.base.weight, gain=0.5)\n\n    def forward(self, x: torch.Tensor) -> torch.Tensor:\n        # x: [B, T, d]\n        u = F.silu(self.u(x))\n        gate = torch.sigmoid(self.z(x))\n        a = torch.sigmoid(self.alpha).view(1, 1, -1)\n\n        # Reference causal recurrence. Replace with a fused associative scan.\n        state = torch.zeros_like(x[:, 0, :])\n        states = []\n        for t in range(x.shape[1]):\n            state = a[:, 0, :] * state + (1.0 - a[:, 0, :]) * u[:, t, :]\n            states.append(state)\n        s = torch.stack(states, dim=1)\n\n        ssm = F.silu(self.o(gate * s))\n        mlp = self.down(F.silu(self.up(x)))\n        return x + self.residual_scale * (ssm + mlp)\n\n\nclass Model(nn.Module):\n    def __init__(self, vocab_size=50_000, d=6144, layers=48, rank=64, experts=8):\n        super().__init__()\n        self.embed = nn.Embedding(vocab_size, d)\n        nn.init.normal_(self.embed.weight, std=1.0 / math.sqrt(d))\n\n        # Five banks are shared across all layers.\n        banks = {\n            name: SharedSparseAdapterBank(d, rank=rank, experts=experts, top_k=2)\n            for name in (\"u\", \"z\", \"o\", \"up\", \"down\")\n        }\n        self.blocks = nn.ModuleList([\n            SSMBlock(d, banks, residual_scale=1.0 / math.sqrt(layers))\n            for _ in range(layers)\n        ])\n        self.head = nn.Linear(d, vocab_size, bias=False)\n        self.head.weight = self.embed.weight  # tied weights\n\n    def forward(self, input_ids):\n        x = self.embed(input_ids)\n        for block in self.blocks:\n            x = block(x)\n        return self.head(x)\n```\n\nThe code is an architectural reference, not a production implementation: the nested expert loops are inefficient, and the recurrence should be fused. In practice, also validate causal masking, padding behavior, mixed-precision stability, and activation growth on long sequences before scaling training."
+          }
+        ]
+      }
+    ]
+  }
+}

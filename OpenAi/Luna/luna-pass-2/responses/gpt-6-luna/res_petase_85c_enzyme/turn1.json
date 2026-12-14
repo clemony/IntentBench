@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-00830",
+      "started_order": 12184,
+      "ended_order": 12228
+    }
+  ],
+  "response": {
+    "id": "release-receipt-00830",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1866,
+      "output_tokens_details": {
+        "reasoning_tokens": 376
+      },
+      "total_tokens": 1940
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Three-round PETase engineering plan\n\n**Goal:** raise the melting temperature of a PET-degrading enzyme from **65°C to at least 85°C**, while retaining useful PET-degradation activity. Screen **200 designed variants per round** (600 total), with measured results feeding the next round.\n\nA 20°C increase in three rounds is ambitious and cannot be guaranteed. Rosetta ddG and ESM-2 scores are useful filters and ranking features—not substitutes for measuring Tm and activity.\n\n### 1. Define the experimental objective and baseline\n\nBefore design, sequence-confirm the starting PETase and measure its baseline in the intended formulation:\n\n- **Tm:** use one consistent method throughout, such as nanoDSF or DSF; include replicate measurements and controls.\n- **Activity:** measure PET depolymerization under a fixed, application-relevant temperature, pH, substrate loading, and reaction time. Quantify soluble products, preferably by HPLC or an equivalent validated assay.\n- **Primary success criterion:** Tm ≥85°C **and** activity above a predeclared minimum, such as ≥50% of the starting enzyme’s activity under the target-use assay.\n\nKeep the parent enzyme and a stable reference in every plate. Treat assay batch, construct, and replicate information as part of the data.\n\n### 2. Candidate generation and computational filtering\n\nFor each round, generate a large computational pool, then select 200 variants for synthesis and testing.\n\n**Design space**\n\n- Begin with single substitutions and small combinations, generally **1–4 substitutions per variant**.\n- Prioritize positions outside the catalytic machinery and essential substrate-binding residues. Include potentially stabilizing sites such as flexible loops, surface charge networks, buried packing positions, and termini.\n- Use sequence conservation, structure, and known homologs to avoid obviously disruptive changes.\n- Track exact mutations and testable sequence combinations; do not treat a combination’s score as the sum of independent mutation scores.\n\n**ESM-2 zero-shot score**\n\nFor each candidate, calculate a mutation-level sequence score using the same ESM-2 model and scoring convention throughout—for example, the change in masked-token log-likelihood for substituted residues, summed across mutations. Record both the total score and per-mutation contributions. Use this as a **plausibility feature**, not as a direct stability prediction.\n\n**Rosetta stability filter**\n\nFor candidates that pass sequence-quality checks, run a consistent Rosetta protocol to estimate mutation-induced folding stability change, ΔΔG, relative to the parent. Use the convention **negative ΔΔG = predicted stabilization**. Apply the same structure preparation, relaxation, and scoring protocol to all candidates.\n\nReject candidates with severe predicted destabilization, clashes, or obvious structural damage. Do not impose an overly strict requirement that every candidate have favorable Rosetta ΔΔG: retain a minority of uncertain candidates to protect against model error.\n\n### 3. Gaussian Process model and acquisition\n\nFit a Gaussian Process (GP) to measured variant data after each round. Because initial data are sparse and mutations can interact, use a mutation-aware representation: mutation indicators plus position/substitution features, with a kernel that allows limited epistasis. Include ESM-2 score, Rosetta ΔΔG, mutation count, and relevant structural features as covariates. Use measured **Tm** as the main regression target and activity as a second target or as a feasibility constraint.\n\nFor Tm, use an upper-confidence-bound score:\n\n\\[\n\\mathrm{UCB}_{Tm}(x)=\\mu_{Tm}(x)+\\kappa_t\\,\\sigma_{Tm}(x)\n\\]\n\nwhere \\(\\mu\\) and \\(\\sigma\\) are the GP mean and uncertainty. Use a higher \\(\\kappa_t\\) early to explore, then reduce it as evidence accumulates. Rank candidates by a constrained acquisition rule that rewards high Tm potential while requiring a reasonable predicted chance of retaining activity. For example:\n\n\\[\nA(x)=\\mathrm{UCB}_{Tm}(x)\\times\nP(\\text{activity}\\geq \\text{minimum}\\mid x)\n\\]\n\nUse ESM-2 and Rosetta as filtering/ranking inputs, not hard proxies for measured Tm.\n\n## Round-by-round execution\n\n### Round 1: Diverse, informed exploration — 200 variants\n\nWith no new measurements yet, do not pretend the GP has learned variant-specific Tm. Use structural and sequence evidence to create a broad initial panel:\n\n- **140 variants:** individually motivated substitutions and small combinations spanning distinct structural regions and stabilization mechanisms.\n- **40 variants:** alternatives favored by ESM-2 and/or Rosetta, including some disagreement cases.\n- **20 variants:** deliberately exploratory candidates with less certain computational scores but plausible structural rationale.\n\nApply basic sequence checks and Rosetta filtering, but retain diversity across positions and mutation types. Synthesize and screen all 200, plus parent and reference controls. Measure Tm and PET-degradation activity using the defined assays.\n\nFit the first GP to these results. Inspect assay noise, feature effects, and activity–Tm trade-offs before proposing Round 2.\n\n### Round 2: Exploit promising regions while testing uncertainty — 200 variants\n\nGenerate candidates from the best Round 1 variants and from untested nearby sequence space:\n\n- Propose substitutions around mutations associated with improved measured Tm.\n- Test selected combinations to assess epistasis rather than assuming additive effects.\n- Include candidates with high GP UCB and acceptable predicted activity.\n- Reserve **at least 25–30%** of the panel for exploration: high-uncertainty candidates, alternative positions, and candidates on which ESM-2 and Rosetta disagree.\n- Include several close controls or single-mutant decompositions where they can clarify whether a combination is responsible for a gain or loss.\n\nFilter computationally, select 200 with the constrained GP acquisition rule, and measure Tm and activity. Add all results to the training set and refit the GP.\n\n### Round 3: Focus on high-Tm, activity-retaining candidates — 200 variants\n\nUse the expanded dataset to concentrate on the most promising families while preserving some exploration:\n\n- Use GP UCB to prioritize candidates predicted to approach or exceed 85°C with acceptable activity.\n- Make focused combinations of supported stabilizing mutations, while avoiding untested large mutation stacks.\n- Include variants that test remaining uncertainty around the best candidates and a small number of alternatives from distinct structural regions.\n- Reserve roughly **15–20%** for exploration or model-disagreement candidates.\n\nScreen all 200 under the same assay conditions. Retest finalists from earlier rounds, especially any variant near the target, with independent expression and replicate Tm/activity measurements.\n\n## Selection and decision rules\n\nAdvance a variant only when its measured stability gain is reproducible and its PET-degradation activity remains adequate. A variant that reaches 85°C but loses practical activity is not a successful industrial candidate. Confirm finalists with an orthogonal stability or activity measurement and, if relevant, test performance after thermal incubation under process conditions.\n\nFinally, treat **85°C as a measured acceptance threshold**, not a model-predicted one. If Round 3 does not yield a confirmed variant near the target, use the accumulated data to identify the limiting mechanism and plan further rounds rather than reporting an uncertain prediction as success."
+          }
+        ]
+      }
+    ]
+  }
+}

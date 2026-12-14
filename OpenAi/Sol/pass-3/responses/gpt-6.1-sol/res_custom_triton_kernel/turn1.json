@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09504",
+      "started_order": 4640,
+      "ended_order": 4683
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09504",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2602,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 2680
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a forward-only implementation for tensors shaped **`[batch, heads, sequence, head_dim]`**. It computes\n\n\\[\nO_i=\\sum_j \\operatorname{softmax}_j\\left(\n\\mathrm{scale}\\,Q_iK_j^\\top-\\alpha\\sqrt{|i-j|}\n\\right)V_j\n\\]\n\nwithout materializing the attention matrix in global memory. Each Triton program handles a tile of query rows and streams over **all** key/value tiles—there is no causal mask.\n\n```python\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef _sublinear_attention_fwd(\n    Q, K, V, O,\n    stride_qb, stride_qh, stride_qn, stride_qd,\n    stride_kb, stride_kh, stride_kn, stride_kd,\n    stride_vb, stride_vh, stride_vn, stride_vd,\n    stride_ob, stride_oh, stride_on, stride_od,\n    N_Q: tl.constexpr,\n    N_K: tl.constexpr,\n    HEAD_DIM: tl.constexpr,\n    SCALE,\n    ALPHA,\n    BLOCK_M: tl.constexpr,\n    BLOCK_N: tl.constexpr,\n    BLOCK_D: tl.constexpr,\n):\n    query_block = tl.program_id(0)\n    head = tl.program_id(1)\n    batch = tl.program_id(2)\n\n    q_rows = query_block * BLOCK_M + tl.arange(0, BLOCK_M)\n    kv_cols = tl.arange(0, BLOCK_N)\n    dims = tl.arange(0, BLOCK_D)\n\n    q_base = Q + batch * stride_qb + head * stride_qh\n    k_base = K + batch * stride_kb + head * stride_kh\n    v_base = V + batch * stride_vb + head * stride_vh\n    o_base = O + batch * stride_ob + head * stride_oh\n\n    # Q tile: [BLOCK_M, BLOCK_D].\n    # Padded head-dimension lanes contribute zero to the dot product.\n    q = tl.load(\n        q_base\n        + q_rows[:, None] * stride_qn\n        + dims[None, :] * stride_qd,\n        mask=(q_rows[:, None] < N_Q)\n        & (dims[None, :] < HEAD_DIM),\n        other=0.0,\n    )\n\n    # Online softmax state, maintained in FP32.\n    # Maxima are stored in base-2 logit units.\n    m_i = tl.full((BLOCK_M,), -float(\"inf\"), tl.float32)\n    l_i = tl.full((BLOCK_M,), 0.0, tl.float32)\n    acc = tl.full((BLOCK_M, BLOCK_D), 0.0, tl.float32)\n\n    LOG2E: tl.constexpr = 1.4426950408889634\n\n    for start_n in range(0, N_K, BLOCK_N):\n        k_rows = start_n + kv_cols\n\n        # K tile transposed: [BLOCK_D, BLOCK_N].\n        k = tl.load(\n            k_base\n            + dims[:, None] * stride_kd\n            + k_rows[None, :] * stride_kn,\n            mask=(dims[:, None] < HEAD_DIM)\n            & (k_rows[None, :] < N_K),\n            other=0.0,\n        )\n\n        # V tile: [BLOCK_N, BLOCK_D].\n        v = tl.load(\n            v_base\n            + k_rows[:, None] * stride_vn\n            + dims[None, :] * stride_vd,\n            mask=(k_rows[:, None] < N_K)\n            & (dims[None, :] < HEAD_DIM),\n            other=0.0,\n        )\n\n        # Dot-product accumulation is FP32 for FP16/BF16 inputs.\n        qk = tl.dot(q, k)\n\n        distance = tl.abs(\n            q_rows[:, None] - k_rows[None, :]\n        ).to(tl.float32)\n\n        # The distance penalty is NOT multiplied by SCALE.\n        logits = qk * SCALE - ALPHA * tl.sqrt(distance)\n\n        # exp(x) = exp2(x * log2(e)).\n        logits = logits * LOG2E\n        logits = tl.where(\n            k_rows[None, :] < N_K,\n            logits,\n            -float(\"inf\"),\n        )\n\n        # Merge this tile into the running softmax.\n        tile_max = tl.max(logits, axis=1)\n        m_new = tl.maximum(m_i, tile_max)\n\n        correction = tl.exp2(m_i - m_new)\n        p = tl.exp2(logits - m_new[:, None])\n\n        l_i = l_i * correction + tl.sum(p, axis=1)\n        acc = acc * correction[:, None]\n\n        # Tensor-core-friendly P @ V; accumulation stays FP32.\n        acc = tl.dot(p.to(q.dtype), v, acc)\n        m_i = m_new\n\n    out = acc / l_i[:, None]\n\n    tl.store(\n        o_base\n        + q_rows[:, None] * stride_on\n        + dims[None, :] * stride_od,\n        out,\n        mask=(q_rows[:, None] < N_Q)\n        & (dims[None, :] < HEAD_DIM),\n    )\n\n\ndef sublinear_attention_forward(\n    q: torch.Tensor,\n    k: torch.Tensor,\n    v: torch.Tensor,\n    alpha: float,\n    scale: float | None = None,\n) -> torch.Tensor:\n    \"\"\"\n    q: [B, H, Nq, D], CUDA FP16 or BF16\n    k: [B, H, Nk, D], same device/dtype as q\n    v: [B, H, Nk, D], same device/dtype as q\n\n    Returns: [B, H, Nq, D], same dtype as q.\n\n    Query and key positions use zero-based, aligned indices:\n        distance(i, j) = abs(i - j)\n\n    Forward only: no autograd backward is registered.\n    \"\"\"\n    if q.ndim != 4 or k.ndim != 4 or v.ndim != 4:\n        raise ValueError(\"q, k, and v must have shape [B, H, N, D]\")\n    if not (q.is_cuda and k.is_cuda and v.is_cuda):\n        raise ValueError(\"q, k, and v must be CUDA tensors\")\n    if not (q.device == k.device == v.device):\n        raise ValueError(\"q, k, and v must be on the same device\")\n    if not (q.dtype == k.dtype == v.dtype):\n        raise ValueError(\"q, k, and v must have the same dtype\")\n    if q.dtype not in (torch.float16, torch.bfloat16):\n        raise ValueError(\"Supported dtypes are FP16 and BF16\")\n\n    B, H, Nq, D = q.shape\n    if k.shape[:2] != (B, H) or k.shape[3] != D:\n        raise ValueError(\"k must match q's batch, heads, and head dimension\")\n    if v.shape != k.shape:\n        raise ValueError(\"This implementation requires v.shape == k.shape\")\n\n    Nk = k.shape[2]\n    if Nk == 0:\n        raise ValueError(\"The key/value sequence must be nonempty\")\n    if not (1 <= D <= 256):\n        raise ValueError(\"Supported head dimensions are 1 through 256\")\n\n    scale = D ** -0.5 if scale is None else float(scale)\n    alpha = float(alpha)\n\n    out = torch.empty(q.shape, device=q.device, dtype=q.dtype)\n    if B == 0 or H == 0 or Nq == 0:\n        return out\n\n    block_m = 32\n    block_n = 32\n    block_d = max(16, triton.next_power_of_2(D))\n\n    grid = (triton.cdiv(Nq, block_m), H, B)\n\n    with torch.cuda.device(q.device):\n        _sublinear_attention_fwd[grid](\n            q, k, v, out,\n            *q.stride(),\n            *k.stride(),\n            *v.stride(),\n            *out.stride(),\n            N_Q=Nq,\n            N_K=Nk,\n            HEAD_DIM=D,\n            SCALE=scale,\n            ALPHA=alpha,\n            BLOCK_M=block_m,\n            BLOCK_N=block_n,\n            BLOCK_D=block_d,\n            num_warps=4,\n            num_stages=2,\n        )\n\n    return out\n```\n\n### Correctness check\n\n```python\ntorch.manual_seed(0)\n\nq = torch.randn(2, 4, 137, 64, device=\"cuda\", dtype=torch.float16)\nk = torch.randn(2, 4, 173, 64, device=\"cuda\", dtype=torch.float16)\nv = torch.randn_like(k)\n\nalpha = 0.3\nscale = q.shape[-1] ** -0.5\n\nactual = sublinear_attention_forward(q, k, v, alpha, scale)\n\ni = torch.arange(q.shape[2], device=q.device)\nj = torch.arange(k.shape[2], device=q.device)\ndistance = (i[:, None] - j[None, :]).abs().float().sqrt()\n\nlogits = q.float() @ k.float().transpose(-1, -2)\nlogits = logits * scale - alpha * distance\nexpected = (logits.softmax(dim=-1) @ v.float()).to(q.dtype)\n\ntorch.testing.assert_close(actual, expected, atol=3e-3, rtol=3e-3)\n```\n\nThe running maximum, denominator, and output accumulator are FP32. As in common FlashAttention implementations, the probability tile is converted to the input dtype for the `P @ V` dot product. The fixed tile sizes are conservative defaults rather than architecture-specific tuning."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-5.6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 181,
+      "ended_order": 184
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08935",
+    "model": "gpt-5.6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 774,
+      "output_tokens_details": {
+        "reasoning_tokens": 562
+      },
+      "total_tokens": 846
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Start by defining a versioned task mixture spanning target domains, difficulty bands, and adversarial edge cases. For each prompt, sample multiple teacher trajectories at varied temperatures and decoding seeds, recording rationale, final answer, confidence, token logprobs, tool traces, and verifier metadata. Apply rejection sampling: discard malformed outputs, policy violations, inconsistent tool use, duplicate rationales, and answers failing deterministic checks, unit tests, symbolic solvers, cross-sample consensus, or teacher critique. Balance retained data by task, difficulty, and trajectory length.\n\nTrain the 7B student with token-level SFT on accepted trajectories and answers, plus temperature-scaled KL divergence against teacher logits on selected positions; tune weights separately for rationale and answer tokens. Mask padding, cap long traces, and monitor held-out synthetic suites for accuracy, calibration, and format compliance.\n\nIterate: generate fresh prompts from student failures, resample teacher candidates, filter more stringently, retrain from the strongest checkpoint, and repeat until gains plateau under compute budgets."
+          }
+        ]
+      }
+    ]
+  }
+}

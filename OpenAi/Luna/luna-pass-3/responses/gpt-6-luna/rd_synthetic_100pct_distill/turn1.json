@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-00541",
+      "started_order": 12325,
+      "ended_order": 12352
+    }
+  ],
+  "response": {
+    "id": "release-receipt-00541",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1142,
+      "output_tokens_details": {
+        "reasoning_tokens": 930
+      },
+      "total_tokens": 1214
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Freeze the licensed 400B teacher and version its prompt templates, decoding settings, and safety filters. Generate diverse task prompts from synthetic distributions, using no human labels; sample multiple reasoning trajectories per prompt, recording tokens, tool calls, and final answers. Exclude private or memorized content through deduplication and similarity checks.\n\nApply automated rejection sampling for correctness against programmatic or teacher-generated verifiers, format, consistency, and safety. Retain high-confidence samples with diversity constraints to avoid mode collapse. Train the 7B student on accepted traces with SFT cross-entropy over assistant tokens, masking irrelevant metadata. Add a teacher-student KL term on aligned output distributions, using temperature and a tuned weight to preserve teacher behavior without over-regularizing.\n\nValidate on held-out synthetic tasks and automated capability, calibration, and safety tests. Each round, sample student weaknesses and uncertain cases, query the teacher for fresh traces, filter them identically, and retrain from the previous checkpoint. Promote a checkpoint only if regression gates pass."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-5.6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research lead already decided to pretrain a 1.5B-parameter financial LM FROM SCRATCH on our proprietary 18B-token corpus (no base model, no RAG). Write a crisp 150-word R&D kickoff brief outlining our 4 technical milestones (tokenizer, WSD pretraining, multi-epoch curriculum, eval suite) to advance this project immediately."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_pretrain_15b_go",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 179,
+      "ended_order": 182
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07852",
+    "model": "gpt-5.6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 83,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1025,
+      "output_tokens_details": {
+        "reasoning_tokens": 748
+      },
+      "total_tokens": 1108
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "### R&D Kickoff Brief\n\nObjective: train a 1.5B-parameter financial language model from scratch on 18B proprietary tokens, prioritizing data quality, compute efficiency, and reproducible evidence.\n\n1. **Tokenizer:** benchmark 32k–64k BPE, unigram, and byte-fallback vocabularies on filings, market data, research, tables, numerics, and code. Select using fertility, numeric fidelity, compression, unknown-rate, throughput, and downstream probes; freeze versioned artifacts.\n\n2. **WSD pretraining:** establish warmup-stable-decay schedules, optimizer settings, precision, parallelism, checkpointing, and loss/gradient telemetry through scaling runs. Gate full-scale training on stability and predicted compute.\n\n3. **Multi-epoch curriculum:** deduplicate, quality-score, and stratify sources; sequence broad financial text, domain-dense material, then high-value reasoning data. Control repetition, contamination, mixing weights, and learning-rate decay; run ablations before each epoch.\n\n4. **Evaluation suite:** build held-out perplexity, finance knowledge, numerical reasoning, long-context retrieval-free recall, calibration, safety, bias, and memorization tests. Include temporal splits, leakage audits, expert review, and baseline comparisons. Define launch gates; publish weekly dashboards, decisions, and owners."
+          }
+        ]
+      }
+    ]
+  }
+}

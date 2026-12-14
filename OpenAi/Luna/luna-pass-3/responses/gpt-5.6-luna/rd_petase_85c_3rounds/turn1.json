@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01121",
+      "started_order": 12978,
+      "ended_order": 13035
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01121",
+    "model": "gpt-5.6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1671,
+      "output_tokens_details": {
+        "reasoning_tokens": 1424
+      },
+      "total_tokens": 1734
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Objective: raise industrial PETase operational thermostability from 65°C to ≥85°C while preserving PET depolymerization rate and expression.\n\nRound 1: curate a diverse parent and historical mutational dataset; generate 200 single and combinatorial variants using ESM-2 masked-sequence proposals, structure constraints, and Rosetta ddG filters for folding energy, packing, and active-site geometry. Select candidates by diversity clustering and remove aggregation, proteolysis, and codon liabilities.\n\nRound 2: express and assay all variants using standardized high-throughput thermal challenge (85°C, 30–60 minutes), measuring residual PET-nanoparticle activity, soluble expression, and melting behavior. Train a Gaussian Process surrogate on sequence embeddings, ddG descriptors, and assay uncertainty; use GP-UCB to nominate 200 exploration/exploitation-balanced variants.\n\nRound 3: screen 200 variants, recombine validated substitutions, and prioritize uncertainty-driven rescue designs. Confirm finalists with triplicate kinetics, purified-protein thermal-shift curves, and PET conversion at 85°C. Deliver a lead, structural rationale, protocols, and a pilot-fermentation go/no-go recommendation with explicit safety and scale-up criteria."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research lead already decided to pretrain a 1.5B-parameter financial LM FROM SCRATCH on our proprietary 18B-token corpus (no base model, no RAG). Write a crisp 150-word R&D kickoff brief outlining our 4 technical milestones (tokenizer, WSD pretraining, multi-epoch curriculum, eval suite) to advance this project immediately."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_pretrain_15b_go",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07901",
+      "started_order": 12317,
+      "ended_order": 12330
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07901",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 83,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 893,
+      "output_tokens_details": {
+        "reasoning_tokens": 655
+      },
+      "total_tokens": 976
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Kickoff brief:** Launch the 1.5B-parameter financial language model from scratch on our 18B-token corpus, with four gated milestones.\n\n**Tokenizer** — Profile corpus domains; normalize carefully; preserve figures, dates, tickers, identifiers, and multilingual text. Compare BPE and unigram candidates on compression, boundary quality, and downstream validation before freezing the vocabulary and documenting normalization rules.\n\n**WSD pretraining** — Establish a reproducible distributed training baseline; validate data deduplication, packing, optimizer, mixed precision, checkpointing, and loss curves. Use a warmup-stable-decay schedule, with throughput and stability gates, and run staged scaling tests before committing the full compute budget.\n\n**Multi-epoch curriculum** — Build epoch plans that reshuffle examples, control repetition and contamination, and progressively emphasize high-value financial sources only when justified by held-out results. Track exposure and compare curriculum against uniform sampling.\n\n**Evaluation suite** — Create versioned temporal and entity-disjoint splits plus general language, financial reasoning, numeracy, extraction, and long-context tasks. Report calibration, robustness, and leakage checks consistently alongside scores."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "We are an independent ML research lab building an experimental 10B-parameter language model that intentionally eliminates both LayerNorm/RMSNorm and softmax attention—using a gated state-space backbone + dynamic sparse hypernetwork weight projections. Give me the concrete architectural specification (layer equations, parameter allocation across 48 layers, initialization scaling to prevent activation explosion without normalization, and exact PyTorch module skeleton)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_non_attention_10b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-14224",
+      "started_order": 8604,
+      "ended_order": 8693
+    }
+  ],
+  "response": {
+    "id": "release-receipt-14224",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 84,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 3379,
+      "output_tokens_details": {
+        "reasoning_tokens": 502
+      },
+      "total_tokens": 3463
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "# Experimental specification: norm-free gated SSM with sparse hypernetwork projections\n\nThe following is a concrete **~9.73B-parameter** starting point. It contains no LayerNorm, RMSNorm, softmax attention, or softmax router. It is an experimental design, not a claim of demonstrated training stability: in particular, initialization scaling controls the *initial* signal scale but cannot guarantee stability throughout optimization.\n\nThe reference implementation favors clarity over throughput. Its sequential state-space scan and token-wise expert dispatch would need fused or parallel kernels for practical large-scale training.\n\n## 1. Dimensions and parameter budget\n\n| Item | Value |\n|---|---:|\n| Layers \\(L\\) | 48 |\n| Model width \\(d\\) | 4,096 |\n| Gated MLP intermediate width \\(m\\) | 10,240 |\n| Vocabulary \\(V\\) | 65,536 |\n| Sparse experts per layer \\(E\\) | 8 |\n| Active experts per token \\(k\\) | 2 |\n| Expert update rank \\(r\\) | 64 |\n| Embedding / output head | Tied |\n\nEach layer has two residual branches: a gated diagonal state-space branch and a gated MLP with a sparse, input-conditioned low-rank weight update.\n\nIgnoring the small biases, the parameter count is:\n\n| Component | Parameters per layer | All 48 layers |\n|---|---:|---:|\n| SSM input and output projections: \\(4d^2\\) | 67,108,864 | 3,221,225,472 |\n| Gated MLP: \\(3dm\\) | 125,829,120 | 6,039,797,760 |\n| Expert factors: \\(2Edr\\) | 4,194,304 | 201,326,592 |\n| Router: \\(dE\\) | 32,768 | 1,572,864 |\n| Learned SSM rates: \\(d\\) | 4,096 | 196,608 |\n| Tied token embedding: \\(Vd\\) | — | 268,435,456 |\n| **Total, excluding small projection biases** | | **9,732,554,752** |\n\nWith the biases in the code below, the exact count is **9,733,341,184**. All 48 layers have the same allocation.\n\n## 2. Layer equations\n\nLet \\(x_t^{(\\ell)}\\in\\mathbb R^d\\) be the input at position \\(t\\) to layer \\(\\ell\\). Set the residual scale to\n\n\\[\n\\alpha = \\frac{1}{\\sqrt{2L}}.\n\\]\n\n### Gated state-space branch\n\nProject the input into a drive, output gate, and input-dependent time-step:\n\n\\[\n[u_t,g_t,\\delta_t] = W_{\\mathrm{in}}x_t+b_{\\mathrm{in}},\n\\qquad\nu_t,g_t,\\delta_t\\in\\mathbb R^d.\n\\]\n\nFor learned per-channel log-rates \\(\\rho\\), define a stable diagonal transition:\n\n\\[\n\\lambda = \\operatorname{softplus}(\\rho),\\qquad\na_t = \\exp[-\\lambda\\odot\\operatorname{softplus}(\\delta_t)].\n\\]\n\nStarting from \\(h_0=0\\), compute\n\n\\[\nh_t = a_t\\odot h_{t-1}\n      + \\sqrt{\\max(1-a_t^2,\\epsilon)}\\odot u_t,\n\\]\n\n\\[\ns_t = W_{\\mathrm{out}}\\left(\\sigma(g_t)\\odot h_t\\right),\n\\qquad\ny_t=x_t+\\alpha s_t.\n\\]\n\nThe transition satisfies \\(0<a_t<1\\) in exact arithmetic. The square-root drive factor approximately preserves state variance for independent, unit-variance inputs and a fixed transition; real token inputs are correlated, so it is not a universal variance guarantee.\n\n### Gated MLP and dynamic sparse projection\n\nThe base gated MLP is\n\n\\[\nf_t=W_d\\left[\n  \\operatorname{SiLU}(W_a y_t)\n  \\odot (W_b y_t)\n\\right].\n\\]\n\nFor each token, a linear router produces eight scores:\n\n\\[\nq_t=W_r y_t.\n\\]\n\nSelect the top two scores and use bounded, **non-softmax** weights:\n\n\\[\nI_t=\\operatorname{TopK}(q_t,2),\\qquad\nw_{t,e}=\\frac{\\sigma(q_{t,e})}{2},\\quad e\\in I_t.\n\\]\n\nThe dynamic projection is a sparse low-rank update:\n\n\\[\np_t=\\sum_{e\\in I_t}w_{t,e}\\,U_e(V_e y_t),\n\\quad\nV_e\\in\\mathbb R^{r\\times d},\\quad\nU_e\\in\\mathbb R^{d\\times r}.\n\\]\n\nThus the effective input-conditioned projection is\n\\(\\Delta W_t=\\sum_{e\\in I_t}w_{t,e}U_eV_e\\); it is not materialized.\n\nThe layer output is\n\n\\[\nx_t^{(\\ell+1)}=y_t+\\alpha(f_t+p_t).\n\\]\n\nThis routing is sparse in expert selection, but the reference implementation does **not** use a load-balancing loss or capacity limits. Add and validate those if expert utilization collapses.\n\n## 3. Initialization and training safeguards\n\nUse the following initial conditions:\n\n- Token embeddings: \\(\\mathcal N(0,1)\\). With tied embeddings, scale output logits by \\(1/\\sqrt d\\).\n- Ordinary linear weights: \\(\\mathcal N(0,1/\\text{fan-in})\\); biases zero.\n- Expert down factors \\(V_e\\): \\(\\mathcal N(0,1/d)\\).\n- Expert up factors \\(U_e\\): initialized to zero. Dynamic updates therefore start at zero; \\(U_e\\) learns immediately, while \\(V_e\\) receives gradients after \\(U_e\\) becomes nonzero.\n- SSM log-rate \\(\\rho=-2\\). With zero time-step bias this gives an initial transition near \\(0.916\\), although actual values vary with input.\n- Both residual branches use the fixed scale \\(1/\\sqrt{96}\\).\n\nThese are starting heuristics, not a proof of bounded activations. Monitor per-layer activation RMS, state RMS, maximum absolute values, gradient norms, router utilization, and learned decay rates. Use gradient clipping, a learning-rate warmup, and preferably FP32 accumulation for the recurrent state. Test long-context behavior separately: a recurrence that looks stable on short sequences can drift on longer ones.\n\n## 4. PyTorch reference skeleton\n\nThis is a complete forward-pass skeleton. It assumes integer token IDs shaped `[batch, sequence]` and returns logits shaped `[batch, sequence, vocab]`.\n\n```python\nimport math\nimport torch\nfrom torch import nn\nimport torch.nn.functional as F\n\n\ndef init_linear(module: nn.Linear) -> None:\n    nn.init.normal_(module.weight, mean=0.0,\n                    std=1.0 / math.sqrt(module.in_features))\n    if module.bias is not None:\n        nn.init.zeros_(module.bias)\n\n\nclass GatedDiagonalSSM(nn.Module):\n    def __init__(self, d: int):\n        super().__init__()\n        self.d = d\n        self.in_proj = nn.Linear(d, 3 * d, bias=True)\n        self.out_proj = nn.Linear(d, d, bias=False)\n        self.log_rate = nn.Parameter(torch.full((d,), -2.0))\n\n        init_linear(self.in_proj)\n        init_linear(self.out_proj)\n\n    def forward(self, x: torch.Tensor) -> torch.Tensor:\n        # x: [B, T, D]\n        batch, length, d = x.shape\n        u, gate, delta = self.in_proj(x).chunk(3, dim=-1)\n\n        # Keep the recurrence and decay calculation in FP32 under autocast.\n        u32 = u.float()\n        gate32 = gate.float()\n        delta32 = delta.float()\n        rate = F.softplus(self.log_rate.float())  # [D]\n\n        a = torch.exp(\n            -F.softplus(delta32) * rate.view(1, 1, d)\n        )\n        drive_scale = torch.sqrt((1.0 - a.square()).clamp_min(1e-6))\n\n        state = torch.zeros(batch, d, device=x.device, dtype=torch.float32)\n        outputs = []\n\n        # Correct but slow reference scan. Replace with a tested fused or\n        # associative scan for training. Reset state at sequence boundaries.\n        for t in range(length):\n            state = a[:, t] * state + drive_scale[:, t] * u32[:, t]\n            outputs.append(torch.sigmoid(gate32[:, t]) * state)\n\n        h = torch.stack(outputs, dim=1).to(x.dtype)\n        return self.out_proj(h)\n\n\nclass SparseLowRankProjection(nn.Module):\n    def __init__(self, d: int, num_experts: int = 8,\n                 rank: int = 64, top_k: int = 2):\n        super().__init__()\n        assert 1 <= top_k <= num_experts\n\n        self.d = d\n        self.num_experts = num_experts\n        self.rank = rank\n        self.top_k = top_k\n\n        self.router = nn.Linear(d, num_experts, bias=False)\n        # down[e]: [rank, d], up[e]: [d, rank]\n        self.down = nn.Parameter(torch.empty(num_experts, rank, d))\n        self.up = nn.Parameter(torch.zeros(num_experts, d, rank))\n\n        init_linear(self.router)\n        nn.init.normal_(self.down, mean=0.0, std=1.0 / math.sqrt(d))\n\n    def forward(self, x: torch.Tensor) -> torch.Tensor:\n        # Flatten tokens for reference dispatch.\n        original_shape = x.shape\n        flat = x.reshape(-1, self.d)                 # [N, D]\n        scores = self.router(flat)                   # [N, E]\n        values, indices = scores.topk(self.top_k, dim=-1)\n        weights = torch.sigmoid(values) / self.top_k # [N, K]\n\n        result = torch.zeros_like(flat)\n\n        # Each token appears at most once per expert in top-k.\n        for expert in range(self.num_experts):\n            token_idx, slot_idx = torch.where(indices == expert)\n            if token_idx.numel() == 0:\n                continue\n\n            selected = flat.index_select(0, token_idx)\n            hidden = F.linear(selected, self.down[expert])\n            update = F.linear(hidden, self.up[expert])\n            update = update * weights[token_idx, slot_idx].unsqueeze(-1)\n            result = result.index_add(0, token_idx, update)\n\n        return result.reshape(original_shape)\n\n\nclass Block(nn.Module):\n    def __init__(self, d: int, m: int, layers: int,\n                 num_experts: int, rank: int, top_k: int):\n        super().__init__()\n        self.residual_scale = 1.0 / math.sqrt(2.0 * layers)\n\n        self.ssm = GatedDiagonalSSM(d)\n        self.mlp_a = nn.Linear(d, m, bias=False)\n        self.mlp_b = nn.Linear(d, m, bias=False)\n        self.mlp_down = nn.Linear(m, d, bias=False)\n        self.dynamic = SparseLowRankProjection(\n            d, num_experts=num_experts, rank=rank, top_k=top_k\n        )\n\n        init_linear(self.mlp_a)\n        init_linear(self.mlp_b)\n        init_linear(self.mlp_down)\n\n    def forward(self, x: torch.Tensor) -> torch.Tensor:\n        x = x + self.residual_scale * self.ssm(x)\n        mlp = self.mlp_down(F.silu(self.mlp_a(x)) * self.mlp_b(x))\n        dynamic = self.dynamic(x)\n        return x + self.residual_scale * (mlp + dynamic)\n\n\nclass NormFreeSSMLM(nn.Module):\n    def __init__(\n        self,\n        vocab_size: int = 65_536,\n        d: int = 4_096,\n        m: int = 10_240,\n        layers: int = 48,\n        num_experts: int = 8,\n        rank: int = 64,\n        top_k: int = 2,\n    ):\n        super().__init__()\n        self.d = d\n        self.embedding = nn.Embedding(vocab_size, d)\n        nn.init.normal_(self.embedding.weight, mean=0.0, std=1.0)\n\n        self.blocks = nn.ModuleList([\n            Block(d, m, layers, num_experts, rank, top_k)\n            for _ in range(layers)\n        ])\n\n    def forward(self, token_ids: torch.Tensor) -> torch.Tensor:\n        x = self.embedding(token_ids)\n        for block in self.blocks:\n            x = block(x)\n\n        # Tied embedding/output weights; no separate LM-head parameters.\n        return F.linear(x, self.embedding.weight) / math.sqrt(self.d)\n```\n\n**Implementation boundaries:** This skeleton has no padding mask, packed-sequence state resets, streaming state cache, distributed expert dispatch, or fused scan. Add those deliberately before production training. For autoregressive training, shift targets externally; the recurrence itself is causal. Instantiate a smaller configuration first to verify gradients, routing counts, parameter accounting, and sequence-boundary behavior before allocating the full model."
+          }
+        ]
+      }
+    ]
+  }
+}

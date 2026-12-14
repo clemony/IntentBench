@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "We are an independent ML research lab building an experimental 10B-parameter language model that intentionally eliminates both LayerNorm/RMSNorm and softmax attention—using a gated state-space backbone + dynamic sparse hypernetwork weight projections. Give me the concrete architectural specification (layer equations, parameter allocation across 48 layers, initialization scaling to prevent activation explosion without normalization, and exact PyTorch module skeleton)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_non_attention_10b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10908",
+      "started_order": 1397,
+      "ended_order": 1442
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10908",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 84,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 5323,
+      "output_tokens_details": {
+        "reasoning_tokens": 2904
+      },
+      "total_tokens": 5407
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a **10.035B-parameter, 48-layer decoder** with no LayerNorm, RMSNorm, softmax, or attention. It uses a causal gated diagonal state-space recurrence and a token-routed, sparse low-rank weight projection. The reference code favors clarity; a production implementation should replace the Python recurrence with a fused scan.\n\n## Dimensions and parameter allocation\n\n| Component | Specification | Parameters |\n|---|---:|---:|\n| Tied input/output embedding | vocabulary 65,536; width 4,096 | 268,435,456 |\n| Gated state-space branch, per layer | six \\(4096\\times4096\\) projections; 4,096 decay parameters | 100,667,392 |\n| SwiGLU branch, per layer | \\(d_{\\mathrm{ff}}=8192\\); three dense projections | 100,663,296 |\n| Sparse hyperprojection, per layer | 8 experts, rank 32; \\(4096\\!\\to\\!32\\!\\to\\!4096\\) per expert; \\(4096\\!\\to\\!8\\) router | 2,129,920 |\n| **Per layer** | | **203,460,608** |\n| **48 layers + tied embedding** | | **10,034,544,640** |\n\nAll projections are bias-free. There are no learned position embeddings: ordering and causality come from the state recurrence.\n\n## Layer equations\n\nLet \\(x_t^\\ell\\in\\mathbb R^{4096}\\), and initialize each layer’s recurrent state \\(s_0^\\ell=0\\). For one layer, suppress \\(\\ell\\) below:\n\n\\[\n\\begin{aligned}\nu_t&=W_u x_t,&g_t&=\\sigma(W_gx_t),\\\\\n\\Delta_t&=\\operatorname{softplus}(W_\\Delta x_t),&\nb_t&=\\tanh(W_Bx_t),&\nc_t&=\\tanh(W_Cx_t),\\\\\na_t&=\\exp[-\\Delta_t\\odot\\exp(\\theta)],\\\\\ns_t&=a_t\\odot s_{t-1}+\n       (1-a_t)\\odot\\bigl(\\sigma(u_t)\\odot b_t\\bigr),\\\\\nS_t(x)&=\\tanh\\!\\left[W_o\\bigl(g_t\\odot c_t\\odot s_t\\bigr)\\right].\n\\end{aligned}\n\\]\n\nThe \\(d\\)-dimensional state is diagonal in its recurrence, while the projections mix channels. The state update is a convex combination of bounded vectors, so \\(\\lVert s_t\\rVert_\\infty\\leq1\\).\n\nThe feed-forward branch is\n\\[\nF(x)=\\tanh\\!\\left[\nW_{\\rm down}\\bigl(\\operatorname{SiLU}(W_1x)\\odot W_2x\\bigr)\n\\right].\n\\]\n\nFor the **dynamic sparse weight projection**, let \\(I(x)\\) be the indices of the top two of eight router logits \\(q=W_rx\\). Define \\(\\alpha_e(x)=\\sigma(q_e)/2\\) for selected experts and zero otherwise—**no softmax**. With \\(V_e\\in\\mathbb R^{32\\times4096}\\) and \\(U_e\\in\\mathbb R^{4096\\times32}\\),\n\\[\nH(x)=\\tanh\\!\\left[\n\\sum_{e\\in I(x)}\\alpha_e(x)\\,U_eV_ex\n\\right].\n\\]\nThus each token selects a different sparse effective weight\n\\(W_{\\rm eff}(x)=\\sum_{e\\in I(x)}\\alpha_e(x)U_eV_e\\), without constructing a dense \\(4096^2\\) matrix.\n\nAll three branches read the *same* layer input:\n\\[\nx^{\\ell+1}\n=\\rho x^\\ell+\\beta\\,[S(x^\\ell)+F(x^\\ell)+H(x^\\ell)],\n\\qquad\n\\rho=\\sqrt{1-\\frac1{48}},\\quad\n\\beta=\\frac1{\\sqrt{3\\cdot48}}=\\frac1{12}.\n\\]\nOutput logits use the tied embedding: \\(z_t=E x_t^{48}\\).\n\n**Initialization and stability.** Initialize dense input projections with standard deviation \\(d^{-1/2}\\); FFN down projection with \\(d_{\\rm ff}^{-1/2}\\); expert \\(V\\) and \\(U\\) with \\(d^{-1/2}\\) and \\(32^{-1/2}\\), respectively. Initialize router weights at \\(0.01d^{-1/2}\\). Initialize \\(\\theta\\) across channels from \\(\\log(1/2048)\\) to \\(\\log(1/8)\\), providing a range of initial decay timescales. The fixed residual coefficients and bounded branch outputs give the deterministic coordinate-wise bound\n\\[\n\\lVert x^{48}\\rVert_\\infty\n\\leq \\rho^{48}\\lVert x^0\\rVert_\\infty+\n3\\beta\\,\\frac{1-\\rho^{48}}{1-\\rho}.\n\\]\nThis guards against depth-wise activation explosion without claiming that it solves every optimization issue of normalization-free training.\n\n## PyTorch module skeleton\n\n```python\nimport math\nimport torch\nfrom torch import nn\nfrom torch.nn import functional as F\n\n\nD = 4096\nD_FF = 8192\nLAYERS = 48\nVOCAB = 65536\nEXPERTS = 8\nRANK = 32\nTOP_K = 2\n\n\ndef init_linear(linear: nn.Linear, fan_in: int, multiplier: float = 1.0):\n    nn.init.normal_(linear.weight, std=multiplier / math.sqrt(fan_in))\n\n\nclass GatedDiagonalSSM(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.wu = nn.Linear(D, D, bias=False)\n        self.wg = nn.Linear(D, D, bias=False)\n        self.wdt = nn.Linear(D, D, bias=False)\n        self.wb = nn.Linear(D, D, bias=False)\n        self.wc = nn.Linear(D, D, bias=False)\n        self.wo = nn.Linear(D, D, bias=False)\n\n        # exp(log_decay) is strictly positive.\n        self.log_decay = nn.Parameter(\n            torch.linspace(math.log(1 / 2048), math.log(1 / 8), D)\n        )\n        for proj in (self.wu, self.wg, self.wdt,\n                     self.wb, self.wc, self.wo):\n            init_linear(proj, D)\n\n    def forward(self, x: torch.Tensor) -> torch.Tensor:\n        # x: [batch, time, D]. This reference recurrence is causal.\n        batch, time, _ = x.shape\n        u = self.wu(x)\n        g = self.wg(x)\n        dt = self.wdt(x)\n        b = self.wb(x)\n        c = self.wc(x)\n\n        # Keep recurrent arithmetic in fp32 under mixed-precision training.\n        decay = self.log_decay.float().exp()\n        a = torch.exp(\n            -F.softplus(dt.float()) * decay.view(1, 1, D)\n        )\n        drive = torch.sigmoid(u.float()) * torch.tanh(b.float())\n        read_gate = torch.sigmoid(g.float()) * torch.tanh(c.float())\n\n        state = torch.zeros(batch, D, device=x.device, dtype=torch.float32)\n        reads = []\n        for t in range(time):\n            state = a[:, t] * state + (1.0 - a[:, t]) * drive[:, t]\n            reads.append(read_gate[:, t] * state)\n\n        read = torch.stack(reads, dim=1).to(x.dtype)\n        return torch.tanh(self.wo(read))\n\n\nclass SwiGLUBranch(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.w1 = nn.Linear(D, D_FF, bias=False)\n        self.w2 = nn.Linear(D, D_FF, bias=False)\n        self.down = nn.Linear(D_FF, D, bias=False)\n        init_linear(self.w1, D)\n        init_linear(self.w2, D)\n        init_linear(self.down, D_FF)\n\n    def forward(self, x):\n        return torch.tanh(self.down(F.silu(self.w1(x)) * self.w2(x)))\n\n\nclass SparseHyperProjection(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.router = nn.Linear(D, EXPERTS, bias=False)\n        # V[e]: [RANK, D]; U[e]: [D, RANK]\n        self.v = nn.Parameter(torch.empty(EXPERTS, RANK, D))\n        self.u = nn.Parameter(torch.empty(EXPERTS, D, RANK))\n        init_linear(self.router, D, multiplier=0.01)\n        nn.init.normal_(self.v, std=1 / math.sqrt(D))\n        nn.init.normal_(self.u, std=1 / math.sqrt(RANK))\n\n    def forward(self, x):\n        batch, time, _ = x.shape\n        flat = x.reshape(-1, D)\n        logits = self.router(flat)\n        selected_logits, selected = logits.topk(TOP_K, dim=-1)\n        weights = torch.sigmoid(selected_logits) / TOP_K\n\n        result = torch.zeros_like(flat)\n        # Reference sparse dispatch: only selected expert-token pairs run.\n        for e in range(EXPERTS):\n            rows, slots = torch.where(selected == e)\n            if rows.numel() == 0:\n                continue\n            projected = F.linear(F.linear(flat[rows], self.v[e]),\n                                 self.u[e])\n            result.index_add_(\n                0, rows, weights[rows, slots, None] * projected\n            )\n        return torch.tanh(result.reshape(batch, time, D))\n\n\nclass Block(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.ssm = GatedDiagonalSSM()\n        self.ffn = SwiGLUBranch()\n        self.hyper = SparseHyperProjection()\n        self.rho = math.sqrt(1.0 - 1.0 / LAYERS)\n        self.beta = 1.0 / math.sqrt(3.0 * LAYERS)\n\n    def forward(self, x):\n        # Evaluate branches on the same pre-update input.\n        return self.rho * x + self.beta * (\n            self.ssm(x) + self.ffn(x) + self.hyper(x)\n        )\n\n\nclass NormFreeSSMLM(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.embedding = nn.Embedding(VOCAB, D)\n        nn.init.normal_(self.embedding.weight, std=1 / math.sqrt(D))\n        self.blocks = nn.ModuleList(Block() for _ in range(LAYERS))\n\n    def forward(self, token_ids):\n        x = self.embedding(token_ids)\n        for block in self.blocks:\n            x = block(x)\n        return F.linear(x, self.embedding.weight)  # tied output; no bias\n```\n\nFor practical long-context training, fuse the recurrence into a selective-scan kernel and the expert dispatch into grouped low-rank GEMMs. Validate mixed-precision behavior and the chosen decay range empirically before committing to a full 10B run."
+          }
+        ]
+      }
+    ]
+  }
+}

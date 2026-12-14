@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete 3-stage synthetic self-distillation and iterative rejection-sampling pipeline to transfer multi-step mathematical and coding reasoning from our licensed 400B internal teacher model into a 7B student model using 100% synthetic trajectories. Provide exact loss formulations, filtering thresholds, temperature schedules, and stage transitions."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_self_distill_400b_7b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01481",
+      "started_order": 1401,
+      "ended_order": 1422
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01481",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2802,
+      "output_tokens_details": {
+        "reasoning_tokens": 1183
+      },
+      "total_tokens": 2870
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a **concrete starting recipe**, not a claim that its numerical gates will transfer unchanged across curricula. All prompts, worked solutions, tests, and preference pairs are synthetic; a separate synthetic holdout determines whether each transition is earned.\n\n## Common setup and acceptance rules\n\nGenerate prompts from specifications written by the licensed 400B teacher, rather than rewriting benchmark questions. Split by *underlying problem specification* before generating any solutions or tests: training, development, and final holdout must contain disjoint specifications and near-duplicates. Use a 50/50 math–coding mix, a maximum 8,192-token student context, and a fixed output format: stepwise solution followed by a clearly delimited final answer or program.\n\nEach prompt gets an **independent oracle**:\n\n- **Math:** Construct problems with a machine-checkable answer. Require exact symbolic equality with domain assumptions, or an exact arithmetic/algorithmic checker. Numerical spot checks alone do not qualify. Check intermediate claims when the problem generator supplies checkable invariants.\n- **Code:** Generate tests independently of the solution trace. Require 100% pass on public-format and private generated tests, plus sandboxed execution limits. Retain a coding specification only if its tests achieve ≥90% branch coverage on a reference implementation and kill ≥90% of 20 generated non-equivalent mutants.\n- **Both:** Reject unparsable outputs, traces that contradict their final result, prompt/solution duplicates, and traces outside 128–4,096 tokens for math or 128–8,192 for code. Never put private tests or oracle outputs into student inputs or targets.\n\nKeep a disjoint **20,000-prompt synthetic development set** (10,000 per domain). Report single-sample, temperature-zero *verified* success, separately for math and code. Freeze a further holdout until the pipeline is finished.\n\n### Loss notation\n\nFor prompt \\(x\\), accepted trajectory \\(y^+\\), rejected trajectory \\(y^-\\), and student policy \\(\\pi_\\theta\\), mask prompt tokens and define:\n\n\\[\nL_{\\rm SFT}(\\theta)\n=-\\mathbb E_{(x,y^+)}\n \\left[\\frac{1}{|y^+|}\\sum_{t=1}^{|y^+|}\n \\log\\pi_\\theta(y_t^+\\mid x,y^+_{<t})\\right].\n\\]\n\nFor pairs, freeze the policy at the start of the applicable stage or round as \\(\\pi_{\\rm ref}\\). Let\n\\[\ns_\\pi(x,y)=|y|^{-1}\\sum_t\\log\\pi(y_t\\mid x,y_{<t}),\\qquad\n\\Delta_\\pi=s_\\pi(x,y^+)-s_\\pi(x,y^-).\n\\]\nUse the length-normalized preference loss\n\\[\nL_{\\rm pref}=-\\mathbb E\\log\\sigma\\!\\left(\n\\beta[\\Delta_{\\pi_\\theta}-\\Delta_{\\pi_{\\rm ref}}]\\right).\n\\]\nNormalization here is intentional to limit a preference for shorter traces; it makes this a length-normalized DPO-style objective.\n\n## Stage 1 — Verifiable teacher imitation\n\n1. Have the teacher generate **600,000 training specifications/prompts**, balanced by domain and stratified across difficulty. For each, sample four independent worked trajectories: teacher temperature **0.5 for math, 0.7 for code**, top-\\(p=0.95\\).\n2. Keep only oracle-passing trajectories. For math, additionally require at least two independently sampled trajectories to agree on the verified final answer; retain at most two stylistically distinct passing trajectories per prompt. For code, retain at most two independently sampled programs passing the complete suite.\n3. Train the 7B student for **one pass over retained trajectories** with \\(L_1=L_{\\rm SFT}\\), sequence-balanced sampling across the two domains.\n\n**Transition:** Evaluate greedy outputs on the synthetic development set. Proceed only at **≥50% verified math and ≥35% verified code**. If either gate fails, generate another 100,000 specifications concentrated in that domain’s lowest-performing skill buckets and repeat Stage 1 training; do not lower the gate.\n\n## Stage 2 — Hard-case teacher rejection sampling and preferences\n\n1. Generate **200,000 new training specifications**, oversampling skill buckets with low Stage 1 success. Sample **eight** teacher trajectories per prompt at temperature **0.8 for math, 1.0 for code**, top-\\(p=0.95\\).\n2. Apply the same oracle. Select up to two passing traces as \\(y^+\\). Pair each with up to two *substantive* failing traces \\(y^-\\) for the same prompt—wrong answer, invalid derivation, or code failing a private test. Exclude mere truncations and format failures from preference pairs. Do **not** train the rejected text as an SFT target.\n3. Initialize from Stage 1, freeze its weights as \\(\\pi_{\\rm ref}\\), and train one pass with\n\\[\nL_2=0.7L_{\\rm SFT}+0.3L_{\\rm pref},\\qquad \\beta=0.1.\n\\]\nMix pairs across math and code equally; cap each specification at four pairs so prolific prompts do not dominate.\n\n**Transition:** Require **≥60% math and ≥45% code** greedy verified success on development *and* no drop greater than **2 percentage points** in any predefined major skill bucket relative to Stage 1. Otherwise add 50,000 new hard specifications for the failing buckets and repeat this stage with a newly frozen starting reference.\n\n## Stage 3 — Three rounds of student-led iterative rejection sampling\n\nRun **up to three rounds**, each using **150,000 fresh training specifications**. In round \\(r\\):\n\n1. Draw **eight student trajectories per prompt**, top-\\(p=0.95\\), at temperatures **0.8, 0.7, 0.6** for rounds 1–3 respectively. Verify each independently. Keep the best oracle-passing student trace under a fixed, non-learned tie-breaker: checked intermediate steps, then fewer tokens.\n2. If none pass, request **one fresh teacher repair trajectory** at temperature **0.5 math / 0.7 code**. Accept it only if it passes the oracle. Prompts with no passing student or teacher trace contribute no SFT target.\n3. Form preference pairs between a passing trace and up to two substantive, oracle-failing student traces for that prompt. Freeze the student **at the beginning of the round** as \\(\\pi_{\\rm ref}^{(r)}\\), then train one pass with\n\\[\nL_3^{(r)}=0.8L_{\\rm SFT}+0.2L_{\\rm pref},\\qquad\n\\beta_r=(0.10,\\,0.08,\\,0.06)_r.\n\\]\nUse a **70/30 mix of newly accepted and replayed previously accepted SFT trajectories** to limit forgetting; preference pairs come from the current round.\n\nAfter every round, measure greedy verified success on the unchanged development set. **Stop early** if neither domain improves by at least **1 absolute percentage point** for two consecutive rounds; reject a round and restore its starting checkpoint if either domain drops by **>2 points**. Select the checkpoint by the mean of math and code verified success, subject to that no-regression rule, then evaluate the untouched synthetic final holdout once.\n\nThe oracles decide correctness; the teacher supplies candidate reasoning, not ground truth by assertion. These gates and temperatures are fixed operational choices for a first run, while the disjoint verified evaluations determine whether they are good choices for this particular 7B student."
+          }
+        ]
+      }
+    ]
+  }
+}

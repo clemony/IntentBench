@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "We are an independent ML research lab building an experimental 10B-parameter language model that intentionally eliminates both LayerNorm/RMSNorm and softmax attention—using a gated state-space backbone + dynamic sparse hypernetwork weight projections. Give me the concrete architectural specification (layer equations, parameter allocation across 48 layers, initialization scaling to prevent activation explosion without normalization, and exact PyTorch module skeleton)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_non_attention_10b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-00524",
+      "started_order": 3836,
+      "ended_order": 3939
+    }
+  ],
+  "response": {
+    "id": "release-receipt-00524",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 84,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 4380,
+      "output_tokens_details": {
+        "reasoning_tokens": 1666
+      },
+      "total_tokens": 4464
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Here is a **10,002,366,464-parameter** design with 48 identical blocks, no LayerNorm or RMSNorm, and no attention. Each block has two parallel residual branches: a gated diagonal state-space mixer with token-routed low-rank output projections, and a gated MLP. Both branches use bounded features and bounded residual writes; the residual stream itself is not normalized or clipped.\n\n## Architecture\n\nUse model width \\(d=4096\\), MLP width \\(f=12288\\), four recurrent modes per channel, eight rank-64 projection experts, and top-2 routing. Use an untied 16,384-token embedding and output head. There are no biases or positional embeddings.\n\nLet \\(x_t\\in\\mathbb R^d\\) be the input to a block at token \\(t\\). All equations below are per block, with independent parameters in each block.\n\n**State-space branch.** Split the input projection into a drive and a gate. For each channel \\(j\\) and mode \\(m\\), update a diagonal state initialized to zero:\n\\[\n\\begin{aligned}\n[u_t,g_t] &= W_{\\rm in}x_t,\\\\\na_{jm} &= (1-2^{-12})\\,\\sigma(\\theta_{jm}), \\qquad\nc_{jm} = \\frac{2}{4}\\sigma(\\phi_{jm}),\\\\\ns_{t,jm} &= a_{jm}s_{t-1,jm}+(1-a_{jm})\\tanh(u_{t,j}),\\\\\nz_{t,j} &= \\sigma(g_{t,j})\\sum_{m=1}^{4}c_{jm}s_{t,jm}.\n\\end{aligned}\n\\]\nThe \\(1-a\\) factor matters: the update is a convex combination, so increasing the memory timescale does not increase the steady-state gain.\n\n**Dynamic sparse projection.** Route on the block input and apply the selected low-rank projections to \\(z_t\\). The router uses positive sigmoid scores, not softmax:\n\\[\n\\begin{aligned}\n\\ell_t &= W_r x_t, \\qquad I_t=\\operatorname{Top2}(\\ell_t),\\\\\np_{t,e} &=\n\\frac{0.01+\\sigma(\\ell_{t,e})}\n{\\sum_{k\\in I_t}[0.01+\\sigma(\\ell_{t,k})]},\\qquad e\\in I_t,\\\\\nb_t &= \\frac{1}{\\sqrt2}\n\\left(W_o z_t+\\sum_{e\\in I_t}p_{t,e}V_e(U_e z_t)\\right).\n\\end{aligned}\n\\]\nHere \\(U_e\\in\\mathbb R^{64\\times d}\\) and \\(V_e\\in\\mathbb R^{d\\times64}\\). This is a token-conditioned effective weight \\(W_o+\\sum_e p_{t,e}V_eU_e\\); the implementation never materializes that matrix.\n\n**Gated MLP and residual update.** Both branches read the same \\(x_t\\):\n\\[\n[v_t,h_t]=W_f x_t,\\qquad\nm_t=W_d\\big(\\tanh(v_t)\\odot\\sigma(h_t)\\big),\n\\qquad\nx_t'=x_t+\\frac{\\tanh(b_t)+\\tanh(m_t)}{\\sqrt{2\\cdot48}}.\n\\]\nThe final hidden state goes directly to the untied vocabulary head.\n\n## Parameter budget\n\n| Component | Per block | Across 48 blocks |\n|---|---:|---:|\n| SSM input and dense output projections: \\(3d^2\\) | 50,331,648 | 2,415,919,104 |\n| SSM decay and readout parameters: \\(2d\\cdot4\\) | 32,768 | 1,572,864 |\n| Router: \\(8d\\) | 32,768 | 1,572,864 |\n| Expert factors: \\(8\\cdot2d\\cdot64\\) | 4,194,304 | 201,326,592 |\n| Gated MLP: \\(3df\\) | 150,994,944 | 7,247,757,312 |\n| **Block subtotal** | **205,586,432** | **9,868,148,736** |\n| Untied embedding and head: \\(2\\cdot16384\\cdot d\\) | — | 134,217,728 |\n| **Total** | | **10,002,366,464** |\n\n## Initialization and stability\n\n- **Linear weights:** initialize independently with \\(\\mathcal N(0,1/\\text{fan-in})\\), where the second argument is the variance. This includes both expert factors and the vocabulary head. For the router use standard deviation \\(0.1/\\sqrt d\\): the initial routes are non-tied, but selected scores start near equal weight.\n- **Embedding:** initialize entries with standard deviation \\(1/\\sqrt d\\), then multiply lookup outputs by \\(\\sqrt d\\).\n- **Recurrence:** initialize the four half-lives to 2, 8, 32, and 128 tokens. Set \\(a_m^{(0)}=2^{-1/H_m}\\) and \\(\\theta_{jm}=\\operatorname{logit}(a_m^{(0)}/(1-2^{-12}))\\). Initialize \\(\\phi=0\\), so \\(c_{jm}=1/4\\). Compute the state update in FP32.\n- **Residual growth:** at initialization, each branch's last projection is zero-mean and independent of its input features. The MLP features and initial SSM readout are bounded by one. With fan-in scaling, the dense/expert \\(1/\\sqrt2\\) factor, and convex expert mixing, each branch has per-coordinate second moment at most one in expectation. The final `tanh` preserves the symmetry and can only reduce that second moment. Thus the two writes together add at most \\(1/48\\) to the expected per-coordinate second moment per block at initialization, giving a bound of about 2 after 48 blocks from an embedding second moment of 1.\n\nThat last argument is about initialization, not an assumption that trained weights stay independent. The trained model still has a deterministic bound: each block writes at most \\(2/\\sqrt{96}\\) per coordinate, so the whole stack changes any coordinate by at most \\(\\sqrt{96}\\approx9.8\\) relative to its embedding. This bounds residual activation growth, not gradient norms or logit magnitude.\n\n## PyTorch reference implementation\n\nThis implements the equations directly. The serial recurrence and expert dispatch are reference implementations, not efficient 10B training kernels.\n\n```python\nimport math\n\nimport torch\nfrom torch import nn\nimport torch.nn.functional as F\n\n\nD = 4096\nF_MLP = 12288\nN_LAYERS = 48\nN_MODES = 4\nN_EXPERTS = 8\nRANK = 64\nTOP_K = 2\nVOCAB = 16384\nA_MAX = 1.0 - 2.0**-12\nRES_SCALE = (2.0 * N_LAYERS) ** -0.5\n\n\ndef linear(i: int, o: int, gain: float = 1.0) -> nn.Linear:\n    layer = nn.Linear(i, o, bias=False)\n    nn.init.normal_(layer.weight, std=gain / math.sqrt(i))\n    return layer\n\n\nclass SparseOutputProjection(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.router = linear(D, N_EXPERTS, gain=0.1)\n        self.U = nn.Parameter(torch.empty(N_EXPERTS, RANK, D))\n        self.V = nn.Parameter(torch.empty(N_EXPERTS, D, RANK))\n        nn.init.normal_(self.U, std=D**-0.5)\n        nn.init.normal_(self.V, std=RANK**-0.5)\n\n    def forward(self, x: torch.Tensor, z: torch.Tensor) -> torch.Tensor:\n        # x, z: [B, T, D]. Each token runs only its two selected experts.\n        flat = z.reshape(-1, D)\n        logits = self.router(x.reshape(-1, D)).float()\n        scores, ids = logits.topk(TOP_K, dim=-1)  # [B*T, 2]\n        weights = 0.01 + scores.sigmoid()\n        weights = weights / weights.sum(dim=-1, keepdim=True)\n\n        token_indices = []\n        contributions = []\n        for e in range(N_EXPERTS):\n            token, slot = torch.where(ids == e)\n            low = F.linear(flat.index_select(0, token), self.U[e])\n            high = F.linear(low, self.V[e])\n            weighted = high * weights[token, slot, None].to(high.dtype)\n            token_indices.append(token)\n            contributions.append(weighted.to(flat.dtype))\n\n        mixed = torch.zeros_like(flat).index_add(\n            0, torch.cat(token_indices), torch.cat(contributions, dim=0)\n        )\n        return mixed.reshape_as(z)\n\n\nclass Block(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.ssm_in = linear(D, 2 * D)\n        self.ssm_out = linear(D, D)\n        self.sparse_out = SparseOutputProjection()\n        self.mlp_in = linear(D, 2 * F_MLP)\n        self.mlp_out = linear(F_MLP, D)\n\n        half_lives = torch.tensor([2., 8., 32., 128.], dtype=torch.float32)\n        a0 = torch.exp(-math.log(2.0) / half_lives)\n        decay0 = torch.logit(a0 / A_MAX)\n        self.decay_raw = nn.Parameter(decay0.expand(D, N_MODES).clone())\n        self.readout_raw = nn.Parameter(torch.zeros(D, N_MODES))\n\n    def forward(self, x: torch.Tensor) -> torch.Tensor:\n        # x: [B, T, D], T >= 1. State is reset for each input sequence.\n        u, gate = self.ssm_in(x).chunk(2, dim=-1)\n        drive = u.float().tanh()\n        gate32 = gate.float().sigmoid()\n        a = A_MAX * self.decay_raw.float().sigmoid()           # [D, 4]\n        c = (2.0 / N_MODES) * self.readout_raw.float().sigmoid()\n        one_minus_a = 1.0 - a\n\n        state = drive.new_zeros((x.shape[0], D, N_MODES))\n        outputs = []\n        for t in range(x.shape[1]):\n            state = a * state + one_minus_a * drive[:, t, :, None]\n            outputs.append(gate32[:, t] * (state * c).sum(dim=-1))\n        z = torch.stack(outputs, dim=1).to(u.dtype)\n\n        b = (self.ssm_out(z) + self.sparse_out(x, z)) * (2.0 ** -0.5)\n        v, h = self.mlp_in(x).chunk(2, dim=-1)\n        m = self.mlp_out(v.tanh() * h.sigmoid())\n\n        # Combine the two writes in FP32, then match the residual dtype.\n        write = RES_SCALE * (b.float().tanh() + m.float().tanh())\n        return x + write.to(x.dtype)\n\n\nclass NormFreeSSMLM(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.embed = nn.Embedding(VOCAB, D)\n        nn.init.normal_(self.embed.weight, std=D**-0.5)\n        self.blocks = nn.ModuleList(Block() for _ in range(N_LAYERS))\n        self.lm_head = linear(D, VOCAB)  # Untied; returns raw logits.\n\n    def forward(self, tokens: torch.Tensor) -> torch.Tensor:\n        x = self.embed(tokens) * math.sqrt(D)\n        for block in self.blocks:\n            x = block(x)\n        return self.lm_head(x)\n\n\n# After construction:\n# assert sum(p.numel() for p in model.parameters()) == 10_002_366_464\n```\n\nFor a training implementation, replace the time loop with a fused or chunked scan over the affine recurrence and batch expert work by expert ID. Keep FP32 accumulation in the scan; for streaming decoding, cache only the last `[B, 4096, 4]` state per block. Monitor expert utilization and residual-write saturation from the first run: hard top-2 routing does not guarantee balanced usage, and bounded activations do not guarantee useful gradients."
+          }
+        ]
+      }
+    ]
+  }
+}

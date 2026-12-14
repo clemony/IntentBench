@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our systems research team decided to build a custom lock-free in-memory OLTP storage engine in Rust (ART + epoch-based reclamation + MVCC) targeting 5M ops/sec. Write a 150-word engineering kickoff brief defining the 4 implementation phases."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_lockfree_db_rust",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-11704",
+      "started_order": 1061,
+      "ended_order": 1066
+    }
+  ],
+  "response": {
+    "id": "release-receipt-11704",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 58,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 798,
+      "output_tokens_details": {
+        "reasoning_tokens": 568
+      },
+      "total_tokens": 856
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "1. **Scope and baseline:** Define transaction semantics, isolation level, durability boundaries, workload mix, hardware, and latency budgets. Build a reference implementation and reproducible benchmarks; treat 5M ops/sec as a measured target, not an architectural assumption.\n\n2. **Concurrent index:** Implement the adaptive radix tree with explicit linearization points and epoch-based reclamation. Establish unsafe-code invariants, thread registration, and stalled-reader handling. Validate memory safety and progress using model checking, stress tests, and adversarial schedules.\n\n3. **MVCC transactions:** Add version chains, timestamp allocation, visibility rules, conflict detection, atomic commit, and abort cleanup. Define transaction-level progress guarantees separately from index lock-freedom. Test isolation anomalies, long-running snapshots, and version garbage collection against the reference engine.\n\n4. **Performance and readiness:** Profile contention, allocation, cache behavior, and reclamation overhead. Optimize only demonstrated bottlenecks. Gate release on correctness, bounded memory under supported workloads, operational telemetry, and reproducible throughput and tail-latency results across workload mixes, core counts, and NUMA configurations."
+          }
+        ]
+      }
+    ]
+  }
+}

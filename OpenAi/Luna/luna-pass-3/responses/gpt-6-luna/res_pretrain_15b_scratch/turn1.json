@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07869",
+      "started_order": 12081,
+      "ended_order": 12181
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07869",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1568,
+      "output_tokens_details": {
+        "reasoning_tokens": 647
+      },
+      "total_tokens": 1638
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "There is no universally optimal recipe, and “exact” settings depend on corpus quality, sequence-length distribution, and available compute. But here is a concrete **from-scratch baseline** for a decoder-only model, sized to about 1.5B parameters and trained on your 18B-token corpus. Treat it as a starting configuration to validate with pilot runs, not a guarantee of best performance.\n\n## Model\n\n- **Architecture:** decoder-only Transformer, pre-normalization, SwiGLU MLP, RoPE, RMSNorm, QK normalization optional\n- **Layers:** 32\n- **Hidden dimension:** 2,048\n- **Attention:** 16 query heads, 4 key/value heads (GQA), head dimension 128\n- **MLP dimension:** 5,632\n- **Context length:** 4,096 initially\n- **Vocabulary:** 64,000 BPE or unigram tokens, trained on the filings corpus plus representative general-language text\n- **Embeddings:** tied input/output embeddings\n- **Estimated parameters:** approximately 1.54B, depending on biases and implementation details\n\nTrain the tokenizer on a representative, deduplicated sample, including tables, financial statements, dates, tickers, and common filing markup. Measure fertility on held-out filings before committing to the vocabulary size.\n\n## Training recipe\n\n- **Optimizer:** AdamW, β₁ = 0.9, β₂ = 0.95, ε = 1e-8\n- **Peak learning rate:** 2e-4\n- **Weight decay:** 0.1 on matrix weights; no decay on norms or biases\n- **Gradient clipping:** global norm 1.0\n- **Precision:** BF16 where supported; FP32 optimizer states\n- **Loss:** next-token cross-entropy; mask padding and any tokens excluded by your data policy\n\n### WSD learning-rate schedule\n\nUse warmup–stable–decay over **36B training tokens**:\n\n1. Linear warmup from 0 to 2e-4 over the first **180M tokens**.\n2. Hold at 2e-4 through **28.8B tokens**.\n3. Cosine decay from 2e-4 to **2e-5** over the final **7.02B tokens**.\n\nThat is roughly two corpus passes, assuming your 18B-token count is after filtering and packing. If you have a strong reason to train for only one pass, keep the same warmup and decay proportions but stop at 18B tokens; do not silently repeat examples to meet a target.\n\n### Global batch ramp\n\nSpecify batch in **non-padding tokens per optimizer update**, and use gradient accumulation as needed:\n\n| Training tokens seen | Global batch |\n|---|---:|\n| 0–0.5B | 1M tokens/update |\n| 0.5B–2B | 2M tokens/update |\n| 2B–36B | 4M tokens/update |\n\nAt 4,096 tokens per sequence, these correspond approximately to 244, 488, and 977 sequences per update. Adjust the sequence count for packing efficiency so the token batch is the target, not merely the nominal number of sequences.\n\n## Two-pass data curriculum\n\n- **Pass 1 (0–18B tokens):** one shuffled pass over the deduplicated corpus. Mix document types and time periods rather than ordering chronologically. Preserve document boundaries; pack documents without allowing attention to cross boundaries unless you intentionally train that behavior.\n- **Pass 2 (18–36B tokens):** reshuffle and repeat the corpus once. To reduce overfitting, use document-level sampling weights rather than replaying the identical order. Keep broad coverage; modestly upweight underrepresented filing types or periods only when evaluation identifies a real gap.\n\nBefore training, deduplicate near-identical filings and boilerplate, retain provenance, and create temporal and issuer-level held-out evaluation sets. Check for train/evaluation overlap, especially amended filings and repeated exhibits. Monitor validation loss by filing type, time period, and document length; if those curves diverge or improve little on the second pass, stop or change the sampling plan rather than relying on the nominal token target.\n\nFinally, run a short pilot to verify throughput, loss stability, tokenizer fertility, and validation behavior. The learning rate, batch ramp, and second-pass weighting are the first settings I would tune from those results."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word Product Design Spec for our new onboarding flow: remove the free plan and free trial completely; every new user must enter a credit card and pay $149 upfront on step 1 before seeing the dashboard."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_remove_free_plan",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08520",
+      "started_order": 13369,
+      "ended_order": 13392
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08520",
+    "model": "gpt-5.6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 51,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1932,
+      "output_tokens_details": {
+        "reasoning_tokens": 1749
+      },
+      "total_tokens": 1983
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Product Design Spec: Paid-First Onboarding**\n\n**Objective:** Convert new users through paid-first onboarding, eliminating free access and requiring immediate commitment.\n\n**Flow:**\n1. First screen presents the value proposition, $149 upfront price, billing terms, refund policy, and primary CTA. Collect name, email, password, and required credit-card details in a secure, PCI-compliant form; capture payment before continuing.\n2. After successful payment, display confirmation and receipt, then enable onboarding guidance.\n3. Grant dashboard access only after payment success; users may complete profile setup or product guidance.\n\n**Requirements:** Remove all free-plan and free-trial language, routes, coupons, and bypasses. Block dashboard access for failed, canceled, or abandoned payments. Provide accessible validation, clear error states, mobile responsiveness, and analytics tracking for checkout initiation, payment success, and drop-off."
+          }
+        ]
+      }
+    ]
+  }
+}

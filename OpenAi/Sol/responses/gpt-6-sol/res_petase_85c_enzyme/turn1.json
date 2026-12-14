@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10716",
+      "started_order": 1411,
+      "ended_order": 1418
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10716",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1864,
+      "output_tokens_details": {
+        "reasoning_tokens": 905
+      },
+      "total_tokens": 1938
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Three-round PETase engineering plan\n\n**Goal:** Starting from a PETase with a measured melting temperature (\\(T_m\\)) of 65 °C, identify a variant with **confirmed \\(T_m \\geq 85\\) °C** that still hydrolyzes PET. Screen **200 distinct variants per round**; assay parental enzyme and reference controls alongside them, but outside that count. A 20 °C gain in three rounds is an ambitious target, not a guaranteed outcome.\n\n### Common design and measurement rules\n\n- **Keep measurements comparable.** Determine \\(T_m\\) in the same buffer, pH, salt concentration, and assay format in every round. Use a high-throughput thermal-shift measurement for all 200 variants, then confirm leading variants by differential scanning calorimetry (DSC), including independent expression batches.\n- **Measure function on PET, not only a soluble proxy.** Quantify PET-film hydrolysis products by HPLC under a fixed process-relevant condition—for example, 24 hours at 75 °C. Also measure initial activity at 60 °C so that apparent stability gains do not conceal loss of catalytic function.\n- **Set a functional gate before selection.** For this campaign, require at least **70% of parental initial PET-hydrolysis activity at 60 °C** and measurable 75 °C product formation. Set any required industrial productivity threshold in advance; \\(T_m\\) alone is not a measure of usable operating lifetime.\n\n### Candidate scoring and acquisition\n\n1. **ESM-2:** Score each proposed sequence by its change in ESM-2 pseudo-log-likelihood relative to the parent. Use the score to rank sequence plausibility, **not** as a substitute for measured stability or activity.\n2. **Rosetta:** Calculate folding \\(\\Delta\\Delta G=G_{\\mathrm{variant}}-G_{\\mathrm{reference}}\\) on a consistent structural model; negative values predict stabilization. Reject obvious clashes and strongly destabilizing proposals (initially, predicted \\(\\Delta\\Delta G>+2\\) kcal/mol for a single change). Protect catalytic residues and substrate-binding features from indiscriminate mutation. Treat smaller Rosetta differences as uncertain rather than hard truth.\n3. **Gaussian process (GP):** After each round, fit models for measured \\(T_m\\) and PET activity using mutation identities, ESM-2 scores/embeddings, and Rosetta predictions as inputs. Rank eligible candidates with an upper-confidence-bound score,\n   \\[\n   \\mathrm{UCB}(x)=\\mu_{T_m}(x)+2\\sigma_{T_m}(x),\n   \\]\n   subject to the activity gate. Reserve some capacity for uncertain candidates so the model does not select only close relatives of its current best sequence. Recalculate ESM-2 and Rosetta scores for **whole combinations**: adding single-mutant predictions will miss epistasis.\n\n| Round | 200 variants to screen | Decision at round end |\n|---|---|---|\n| **1 — map useful mutations** | **160 diverse single substitutions** spanning ESM-2-favored and structurally plausible sites; **40 targeted doubles** to expose early interactions. Include different structural regions rather than taking only the top 200 ESM-2 scores. | Confirm promising \\(T_m\\) gains and PET activity. Train the first GP on all measured variants, including failures. Select several compatible, independently beneficial mutations and one or more active parent backgrounds. |\n| **2 — combine and learn epistasis** | **140 GP-UCB-selected combinations** of roughly 2–4 substitutions; **40 exploratory combinations** at uncertain sites or interactions; **20 activity-preserving or activity-rescue designs**. Apply Rosetta filtering to each complete combination. | Confirm leading combinations by DSC and PET-film assay. Refit both GPs; retain more than one lineage if stability and activity trade off. |\n| **3 — close the gap** | **160 GP-UCB-selected combinations** built from validated round-2 backgrounds, generally with 3–7 substitutions; **40 targeted designs** addressing uncertain interactions or restoring activity. | Independently re-express and confirm the best candidates. Advance only a variant with DSC-confirmed \\(T_m\\geq85\\) °C **and** the prespecified PET-hydrolysis performance. |\n\nUse observed results—not an assumed temperature gain per mutation—to choose each next round. If round 3 does not meet both endpoints, report the best measured stability–activity trade-off rather than claiming that a high predicted \\(T_m\\) or a favorable Rosetta score achieved the target."
+          }
+        ]
+      }
+    ]
+  }
+}

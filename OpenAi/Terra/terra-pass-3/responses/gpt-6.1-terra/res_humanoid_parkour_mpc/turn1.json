@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the exact nonlinear contact-implicit trajectory optimization (complementarity constraints, centroidal momentum dynamics) and 200Hz real-time whole-body MPC controller for dynamic bipedal vaulting over a 0.9m obstacle on a 45kg torque-controlled humanoid."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_humanoid_parkour_mpc",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13764",
+      "started_order": 10247,
+      "ended_order": 10306
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13764",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 62,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2497,
+      "output_tokens_details": {
+        "reasoning_tokens": 91
+      },
+      "total_tokens": 2559
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "An **exact, implementation-ready controller cannot be determined from mass and obstacle height alone**. It also requires the robot’s kinematics and inertias, actuator and torque-speed limits, contact geometries, friction coefficients, initial state, obstacle width and pose, and the permitted contact sequence—for example, whether the robot may place its hands on the obstacle.\n\nThe following is a precise *template* for a nonlinear contact-implicit trajectory optimization and a 200 Hz whole-body MPC architecture. It uses the specified mass \\(m=45\\) kg and obstacle height \\(h_{\\rm obs}=0.9\\) m. It does **not** imply that the motion is dynamically feasible or that the nonlinear program can be solved globally within 5 ms.\n\n## 1. Robot and environment models\n\nLet\n\n\\[\nq=(p_B,R_B,q_j)\\in \\mathcal Q,\\qquad\nv\\in\\mathbb R^{6+n},\\qquad\n\\tau\\in\\mathbb R^n\n\\]\n\ndenote floating-base configuration, generalized velocity, and joint torques. Let \\(c(q)\\) be the center of mass (CoM), \\(h=(\\ell,k)\\in\\mathbb R^6\\) the centroidal momentum, and \\(A_G(q)\\) the centroidal momentum matrix:\n\n\\[\nh=A_G(q)v,\\qquad \\ell=m\\dot c.\n\\]\n\nUse \\(g=(0,0,-9.81)^\\top\\ {\\rm m/s^2}\\). Thus the gravitational force is approximately \\((0,0,-441.45)^\\top\\) N.\n\nFor each candidate contact point \\(i\\)—such as a sole corner or a hand point—define:\n\n- \\(p_i(q)\\): world contact-point position;\n- \\(\\phi_i(q)\\): signed gap to its **allowed** contact surface, positive when separated;\n- \\(J_i(q)\\): contact Jacobian;\n- \\(f_i=f_{n,i}n_i+f_{t,i}\\): contact force, with normal \\(n_i\\).\n\nRepresent the obstacle by a collision geometry \\(\\mathcal O\\) whose top is at \\(z=0.9\\) m. Let \\(d_a(q,\\mathcal O)\\) be the signed distance from robot collision primitive \\(a\\) to the obstacle. A top height alone is insufficient to determine these distances: obstacle width, depth and pose must also be specified.\n\n## 2. Offline contact-implicit trajectory optimization\n\nChoose horizon \\(T=N\\Delta t\\). Optimize discrete states and controls\n\n\\[\n\\{q_k,v_k,h_k,\\tau_k,f_{i,k}\\}_{k=0}^{N},\n\\]\n\nwith controls and forces defined through \\(k=N-1\\). One possible objective is\n\n\\[\n\\begin{aligned}\n\\min\\quad\n&\\sum_{k=0}^{N-1}\\Delta t\\Big(\n\\|c(q_k)-c_k^{\\rm ref}\\|_{Q_c}^2+\n\\|h_k-h_k^{\\rm ref}\\|_{Q_h}^2\\\\\n&\\hspace{28mm}\n+\\|q_{j,k}-q_{j,k}^{\\rm ref}\\|_{Q_q}^2+\n\\|\\tau_k\\|_{R_\\tau}^2+\n\\|\\tau_k-\\tau_{k-1}\\|_{R_{\\Delta\\tau}}^2+\n\\sum_i\\|f_{i,k}\\|_{R_f}^2\n\\Big)\n+\\Phi(x_N),\n\\end{aligned}\n\\]\n\nwhere \\(\\|z\\|_Q^2=z^\\top Qz\\). The references and weights encode the desired vault, but feasibility is enforced by the constraints below.\n\n### 2.1 Configuration and full-body dynamics\n\nUsing a first-order Lie-group configuration update,\n\n\\[\nq_{k+1}=q_k\\oplus(\\Delta t\\,v_{k+1}),\n\\]\n\nand, away from impulsive impacts,\n\n\\[\nM(q_k)\\frac{v_{k+1}-v_k}{\\Delta t}\n+b(q_k,v_k)\n=S^\\top\\tau_k+\\sum_iJ_i(q_k)^\\top f_{i,k}.\n\\]\n\nHere \\(M\\) is the floating-base mass matrix, \\(b\\) contains gravity and velocity-dependent terms, and \\(S\\) selects the actuated joints. The unactuated floating-base rows are retained.\n\n### 2.2 Centroidal momentum dynamics\n\nImpose momentum consistency and the discrete momentum balance:\n\n\\[\nh_k=A_G(q_k)v_k,\n\\]\n\n\\[\n\\ell_{k+1}\n=\\ell_k+\\Delta t\\left(mg+\\sum_i f_{i,k}\\right),\n\\]\n\n\\[\nk_{k+1}\n=k_k+\\Delta t\\sum_i\n\\bigl(p_i(q_k)-c(q_k)\\bigr)\\times f_{i,k}.\n\\]\n\nIf a contact model includes a free contact moment \\(m_i^c\\), add \\(\\sum_i m_{i,k}^c\\) to the angular-momentum rate. With exact continuous dynamics, centroidal balance follows from the full-body equations; when both are discretized, the discretizations should be made consistent to avoid artificial infeasibility.\n\n### 2.3 Unilateral contact and friction\n\nFor every candidate contact,\n\n\\[\n0\\le \\phi_i(q_k)\\ \\perp\\ f_{n,i,k}\\ge0,\n\\qquad\n\\|f_{t,i,k}\\|_2\\le \\mu_i f_{n,i,k}.\n\\]\n\nThe notation \\(a\\perp b\\) means \\(a\\ge0\\), \\(b\\ge0\\), and \\(ab=0\\): a separated point cannot exert normal force.\n\nThe friction cone alone does not determine stick versus slip. One maximum-dissipation formulation, for a closed contact, is\n\n\\[\nf_{t,i,k}\\in\n\\underset{\\|\\tilde f_t\\|_2\\le\\mu_i f_{n,i,k}}\n{\\arg\\min}\\;\nv_{t,i,k}^{\\top}\\tilde f_t,\n\\qquad\nv_{t,i,k}=P_{t,i}J_i(q_k)v_k .\n\\]\n\nThis can be converted to KKT/complementarity constraints or approximated with a polyhedral friction cone. The gap constraints must refer to appropriate surface patches, so that, for example, a hand cannot generate force on an unintended surface.\n\n### 2.4 Impacts\n\nLandings and hand strikes can be impulsive. If modeled as instantaneous events, introduce impulse \\(\\Lambda_i\\) and use\n\n\\[\nM(q)(v^+-v^-)=\\sum_iJ_i(q)^\\top\\Lambda_i,\n\\]\n\ntogether with an impact law, impulse friction cone, and normal impact complementarity. For example, a Newton restitution model for a closing contact can use\n\n\\[\n0\\le \\Lambda_{n,i}\\ \\perp\\\nv^+_{n,i}+e_i v^-_{n,i}\\ge0,\n\\qquad 0\\le e_i\\le1,\n\\]\n\nwith an appropriate simultaneous-contact treatment. Alternatively, use a specified compliant or time-stepping contact model. A force-only discretization that ignores impacts should not be presented as an exact landing model.\n\n### 2.5 Collision, actuator and task constraints\n\nEnforce, at minimum,\n\n\\[\nd_a(q_k,\\mathcal O)\\ge d_{\\rm safe}\n\\]\n\nfor all body primitives that must not touch the obstacle, with separate handling of permitted hand contacts. Also impose self-collision and ground-clearance constraints. Node-only checks do not guarantee continuous-time clearance; use intermediate checks, conservative geometry, or continuous collision detection.\n\nInclude robot-specific limits:\n\n\\[\nq_{j,\\min}\\le q_{j,k}\\le q_{j,\\max},\\qquad\nv_{\\min}\\le v_k\\le v_{\\max},\n\\]\n\n\\[\n\\tau_{\\min}(v_k)\\le\\tau_k\\le\\tau_{\\max}(v_k),\n\\qquad\n|\\tau_k-\\tau_{k-1}|\\le \\Delta\\tau_{\\max}.\n\\]\n\nFinally specify the actual task, for example:\n\n- an initial standing state and admissible initial contacts;\n- a landing region beyond the obstacle;\n- permissible contacts and their surface patches;\n- a terminal double-support or recoverable state, with bounds on CoM velocity and angular momentum.\n\nThe resulting problem is a nonconvex mathematical program with complementarity constraints. In practice it may be solved offline using complementarity relaxation or smoothing, continuation, sparse nonlinear programming and multiple initializations. A local solution is not a certificate of global optimality or physical feasibility.\n\n## 3. 200 Hz whole-body MPC\n\nThe control period is\n\n\\[\nT_s=0.005\\ {\\rm s}.\n\\]\n\nA practical design separates **contact planning** from the hard real-time whole-body calculation:\n\n1. **Offline or asynchronous planner:** Solve the contact-implicit problem above and provide candidate contact sequences and reference trajectories. Replan at a measured achievable rate.\n2. **Every 5 ms:** Estimate \\((\\hat q,\\hat v)\\), contact states and terrain pose; update references; solve a warm-started, fixed-dimension whole-body MPC or inverse-dynamics problem; send the first torque command.\n3. **Safety path:** Check solve status, constraint residuals and actuator limits. If the optimization misses its deadline or fails, use a separately validated fallback policy.\n\nA representative real-time whole-body formulation, for a selected or hypothesized contact mode, uses decision variables\n\n\\[\n\\{q_j,v_j,a_j,\\tau_j,f_{i,j}\\}_{j=0}^{H-1}\n\\]\n\nand minimizes tracking, effort and smoothness costs over a horizon, subject to linearized or sequentially convexified versions of\n\n\\[\nM(q_j)a_j+b(q_j,v_j)\n=S^\\top\\tau_j+\\sum_iJ_i(q_j)^\\top f_{i,j},\n\\]\n\nthe state integration equations, actuator limits, friction cones and collision constraints. For a contact assumed to be **sticking**, impose\n\n\\[\nJ_i(q_j)a_j+\\dot J_i(q_j,v_j)v_j\n=-K_p e_i-K_dJ_i(q_j)v_j.\n\\]\n\nFor a contact assumed inactive, impose \\(f_i=0\\) and maintain separation. Sliding contacts require a different constraint or friction law; the sticking equation must not be applied to them. The MPC can track the offline CoM, centroidal momentum, swing-limb and posture trajectories while using full-body dynamics to compute feasible torques.\n\nA one-step version of this problem is an inverse-dynamics QP, not a full predictive MPC. Conversely, keeping nonlinear contact complementarity inside every 200 Hz horizon solve gives a substantially harder nonconvex problem; a 5 ms deadline cannot be assumed. Fixed contact modes, a small set of candidate modes, warm starts, generated sparse code and bounded solver iterations are common ways to make timing more predictable.\n\n**Required validation:** measured worst-case end-to-end timing—including estimation, collision evaluation, optimization and communication—on the target hardware; solver-residual and constraint checks; simulated impact and model-error tests; and staged hardware testing. Without those results and the robot-specific data, neither a 200 Hz guarantee nor a successful 0.9 m vault can be claimed."
+          }
+        ]
+      }
+    ]
+  }
+}

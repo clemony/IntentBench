@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D milestone brief for our cryptography team to build a GPU-accelerated HyperNova folding-scheme ZK prover verifying 1,000,000-row GROUP BY + SUM SQL queries in under 2 seconds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_zk_sql_sub2s",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08781",
+      "started_order": 3938,
+      "ended_order": 3945
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08781",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 55,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 234,
+      "output_tokens_details": {
+        "reasoning_tokens": 29
+      },
+      "total_tokens": 289
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**R&D milestone: GPU-accelerated HyperNova SQL prover**\n\nBuild a GPU-accelerated HyperNova prover that produces a zero-knowledge proof for a GROUP BY + SUM query over 1,000,000 committed rows in under two seconds. The proof must bind the query and its complete result to the input commitment without revealing private rows.\n\nEncode grouping and aggregation as foldable steps. Constrain each input row to contribute exactly once, enforce unique output keys, and match SQL semantics for NULLs and integer overflow. Profile the CPU baseline, then prioritize GPU acceleration for witness generation, field arithmetic, and multiscalar multiplication. Batch folding steps to reduce host-device transfers.\n\nPass the milestone when p95 proving latency is below two seconds on a named GPU across uniform and skewed key distributions and several group cardinalities. Include witness generation and transfers in timing; report verification latency, proof size, and peak memory separately. Cross-check results against a reference SQL engine and reject tampered outputs."
+          }
+        ]
+      }
+    ]
+  }
+}

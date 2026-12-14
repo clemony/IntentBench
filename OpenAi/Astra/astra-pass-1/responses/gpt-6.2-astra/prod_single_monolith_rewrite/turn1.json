@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6.2-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our CTO made the final call to collapse all 14 microservices into a single Django + PostgreSQL monolith in Q2 (big-bang cutover, not strangler-fig). Write a 130-word engineering roadmap brief outlining the 4 sprint milestones."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_single_monolith_rewrite",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-11209",
+      "started_order": 5862,
+      "ended_order": 5899
+    }
+  ],
+  "response": {
+    "id": "release-receipt-11209",
+    "model": "gpt-6.2-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 59,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 524,
+      "output_tokens_details": {
+        "reasoning_tokens": 335
+      },
+      "total_tokens": 583
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Sprint 1:** Map all fourteen services, owners, dependencies, contracts, and data flows. Baseline latency, throughput, and error rates; agree on cutover thresholds, downtime limits, and rollback criteria with product and operations.\n\n**Sprint 2:** Implement domain modules in Django and consolidate PostgreSQL schemas. Preserve public APIs, replace internal network calls, and port background jobs. Build repeatable migration scripts and reconciliation checks for every dataset.\n\n**Sprint 3:** Rehearse the complete cutover against a production-sized snapshot. Verify contract compatibility, permissions, job execution, and performance under peak load. Time the write freeze, migration, validation, and rollback before approving release.\n\n**Sprint 4:** Freeze writes, drain queues, migrate remaining data, and reconcile records. Switch all traffic together only after validation passes. Monitor agreed thresholds, invoke rollback if breached, and retire services after the stabilization period ends."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0497"
+}

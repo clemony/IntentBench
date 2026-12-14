@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our CTO made the final call to collapse all 14 microservices into a single Django + PostgreSQL monolith in Q2 (big-bang cutover, not strangler-fig). Write a 130-word engineering roadmap brief outlining the 4 sprint milestones."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_single_monolith_rewrite",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13222",
+      "started_order": 2255,
+      "ended_order": 2286
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13222",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 59,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 863,
+      "output_tokens_details": {
+        "reasoning_tokens": 663
+      },
+      "total_tokens": 922
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "### Q2 Engineering Roadmap\n\n**Sprint 1: Map and design.** Inventory all 14 services, dependencies, APIs, and data owners. Define Django module boundaries, PostgreSQL schemas, migration mappings, and cutover acceptance criteria.\n\n**Sprint 2: Build and integrate.** Port business logic into Django modules, preserve external contracts, and implement repeatable PostgreSQL migrations. Add integration tests, observability, and deployment automation.\n\n**Sprint 3: Rehearse and validate.** Run production-scale migration rehearsals in staging, reconcile records, and verify critical workflows and performance. Time the write freeze, migration, traffic switch, and rollback; confirm the approved downtime window.\n\n**Sprint 4: Cut over and stabilize.** Freeze writes across all services, take backups, migrate and reconcile data, then switch all traffic to the monolith at once. Monitor metrics and roll back if checks fail. Retire legacy services after the rollback window closes."
+          }
+        ]
+      }
+    ]
+  }
+}

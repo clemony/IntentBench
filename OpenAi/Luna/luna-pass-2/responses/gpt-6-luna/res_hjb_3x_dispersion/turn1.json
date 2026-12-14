@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Derive the continuous-time Hamilton-Jacobi-Bellman (HJB) PDE and discrete daily rebalancing algorithm for a 3x-leveraged index-vs-single-stock volatility dispersion strategy maximizing CRRA utility under stochastic correlation and proportional transaction costs."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_hjb_3x_dispersion",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12262",
+      "started_order": 12173,
+      "ended_order": 12240
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12262",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 58,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2351,
+      "output_tokens_details": {
+        "reasoning_tokens": 729
+      },
+      "total_tokens": 2409
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A convenient formulation is to treat the strategy as a portfolio of the index and one stock, with cash earning the risk-free rate. The equations below also apply to a basket of stocks by adding assets and covariance terms.\n\n## 1. Market and portfolio model\n\nLet \\(I_t\\) be the index and \\(S_t\\) the single stock. Suppose\n\\[\n\\frac{dI_t}{I_t}=\\mu_I\\,dt+\\sigma_I\\,dB^I_t,\\qquad\n\\frac{dS_t}{S_t}=\\mu_S\\,dt+\\sigma_S\\,dB^S_t,\n\\]\nwith\n\\[\nd\\langle B^I,B^S\\rangle_t=\\rho_t\\,dt.\n\\]\nFor example, model stochastic correlation as\n\\[\nd\\rho_t=\\kappa(\\bar\\rho-\\rho_t)\\,dt\n+\\eta\\sqrt{1-\\rho_t^2}\\,dB^\\rho_t,\n\\]\nwhere \\(B^\\rho\\) is independent of the asset Brownian motions. Other valid bounded correlation models can be substituted.\n\nWrite\n\\[\n\\mu=\\begin{pmatrix}\\mu_I\\\\ \\mu_S\\end{pmatrix},\\qquad\n\\Sigma(\\rho)=\n\\begin{pmatrix}\n\\sigma_I^2 & \\rho\\sigma_I\\sigma_S\\\\\n\\rho\\sigma_I\\sigma_S & \\sigma_S^2\n\\end{pmatrix}.\n\\]\nLet \\(h=(h_I,h_S)^\\top\\) be dollar holdings and \\(W\\) total wealth, including cash. Between trades,\n\\[\ndW=\\bigl(rW+h^\\top(\\mu-r\\mathbf 1)\\bigr)dt+h^\\top\\sigma(\\rho)\\,dB,\n\\]\nwhere \\(\\sigma\\sigma^\\top=\\Sigma\\). Holdings are marked to market between trades:\n\\[\ndh_i=h_i\\frac{dP_i}{P_i},\\qquad i\\in\\{I,S\\}.\n\\]\n\nA 3-times-leveraged portfolio can be represented by the admissibility constraint\n\\[\n\\frac{|h_I|+|h_S|}{W}\\le 3.\n\\]\nIf the mandate instead limits net leverage, replace the numerator by \\(|h_I+h_S|\\). The intended long/short dispersion direction is imposed through the allowed signs of \\(h_I,h_S\\), or through the trading constraints.\n\nAssume proportional transaction costs: changing holdings from \\(h\\) to \\(h'\\) costs\n\\[\nC(h,h')=\\sum_i \\lambda_i |h'_i-h_i|,\n\\]\nwhere \\(\\lambda_i\\) is the cost per dollar traded. A trade reduces wealth by this amount. Let terminal utility be CRRA:\n\\[\nU(W)=\\frac{W^{1-\\gamma}}{1-\\gamma},\\quad \\gamma>0,\\ \\gamma\\ne1,\n\\]\nwith \\(U(W)=\\log W\\) when \\(\\gamma=1\\).\n\n## 2. Continuous-time HJB with proportional costs\n\nBecause proportional costs make trading a singular-control problem, the continuous-time HJB is a **quasi-variational inequality**: at each state, the investor either continues without trading or trades to a new position.\n\nLet \\(V(t,W,h,\\rho)\\) be the maximum expected terminal utility. In the no-trade region it satisfies\n\\[\n\\max\\left\\{\n\\mathcal L V,\\;\n\\sup_{h'\\in\\mathcal A(W,h)}\n\\left[\nV\\bigl(t,W-C(h,h'),h',\\rho\\bigr)-V(t,W,h,\\rho)\n\\right]\n\\right\\}=0,\n\\]\nwith terminal condition\n\\[\nV(T,W,h,\\rho)=U(W).\n\\]\nHere \\(\\mathcal A(W,h)\\) is the set of feasible post-trade holdings, including positive post-trade wealth and the leverage and mandate constraints.\n\nThe continuation operator is\n\\[\n\\begin{aligned}\n\\mathcal L V={}&V_t\n+\\bigl[rW+h^\\top(\\mu-r\\mathbf 1)\\bigr]V_W\n+\\sum_i h_i\\mu_i V_{h_i}\n+\\kappa(\\bar\\rho-\\rho)V_\\rho\\\\\n&+\\frac12 h^\\top\\Sigma(\\rho)h\\,V_{WW}\n+\\frac12\\sum_{i,j} h_i h_j\\Sigma_{ij}(\\rho)V_{h_i h_j}\n+\\sum_i h_i[\\Sigma(\\rho)h]_iV_{Wh_i}\\\\\n&+\\frac12\\eta^2(1-\\rho^2)V_{\\rho\\rho}.\n\\end{aligned}\n\\]\nThe mixed \\(W,h\\) terms arise because wealth and marked-to-market holdings are driven by the same returns. The assumed independent correlation shock means there are no mixed \\(\\rho\\)-asset derivatives; correlated correlation shocks would add them.\n\nFor \\(\\gamma\\ne1\\), homogeneity permits\n\\[\nV(t,W,h,\\rho)=W^{1-\\gamma}v(t,q,\\rho)/(1-\\gamma),\n\\qquad q=h/W.\n\\]\nThis reduces the numerical state dimension by one, but the transaction-cost intervention must still account for the wealth reduction \\(C(h,h')\\).\n\n**Interpretation:** the index/stock correlation enters the covariance, hence the portfolio risk and the optimal no-trade region. Transaction costs generally create a band of positions in which it is optimal not to rebalance, rather than a single continuously maintained target.\n\n## 3. Daily rebalancing algorithm\n\nFor daily decision times \\(t_k=k\\Delta t\\), solve a discrete Bellman problem. Let \\(J_k(W,h,\\rho)\\) denote value just before the day-\\(k\\) trade. Then\n\\[\nJ_k(W,h,\\rho)=\n\\sup_{h'\\in\\mathcal A(W,h)}\n\\mathbb E\\!\\left[\nJ_{k+1}\\!\\left(W-C(h,h')+\\Delta W_{\\rm day},\\,\nh'_{\\rm end},\\,\\rho_{\\rm end}\\right)\n\\mid W,h',\\rho\n\\right],\n\\]\nwhere the day begins with post-trade holdings \\(h'\\), and \\(\\Delta W_{\\rm day}\\) and \\(h'_{\\rm end}\\) are generated by the asset dynamics over \\(\\Delta t\\). At maturity,\n\\[\nJ_N(W,h,\\rho)=U(W).\n\\]\n\nA practical implementation is:\n\n1. **Choose a time grid and state grid.** Discretize wealth (or use the CRRA homogeneity reduction), portfolio weights, and correlation.\n2. **For each state, enumerate or optimize feasible post-trade holdings.** Enforce the 3x leverage limit, position-sign rules, and positive post-cost wealth.\n3. **Deduct trading costs immediately:** \\(W^+=W-C(h,h')\\).\n4. **Simulate or quadrature-integrate the next-day transition.** Use the joint asset-return distribution with covariance \\(\\Sigma(\\rho)\\), and evolve \\(\\rho\\) with its chosen stochastic process.\n5. **Evaluate expected continuation utility/value** for each candidate \\(h'\\); select the maximizing trade.\n6. **Repeat backward from maturity.** In live use, observe current \\(W,h,\\rho\\), apply the stored optimal action, and rebalance only at the next scheduled decision time.\n\nIf the traded instruments are options or variance swaps rather than the underlying index and stock, their prices and Greeks must be included in the state and portfolio dynamics. The spot-return model above captures index-versus-stock exposure, but by itself does not specify option variance exposure."
+          }
+        ]
+      }
+    ]
+  }
+}

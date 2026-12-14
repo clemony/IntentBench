@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word research kickoff brief for our 3-person quant lab to build a sub-50ms equity alpha strategy using L3 order-book imbalance and bivariate Hawkes processes on colocation tick feeds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_hft_microstructure_brief",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09196",
+      "started_order": 2841,
+      "ended_order": 2871
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09196",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 49,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 724,
+      "output_tokens_details": {
+        "reasoning_tokens": 479
+      },
+      "total_tokens": 773
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Objective:** Build a reproducible equity alpha prototype combining L3 order-book imbalance with bivariate Hawkes models of buy and sell event arrivals, targeting feed-to-decision latency below 50 milliseconds on colocated tick feeds.\n\n**Team allocation:** Researcher A owns timestamp normalization, order-lifecycle reconstruction, sequencing checks, and leakage-safe datasets. Researcher B develops queue-aware imbalance features and estimates stable, regularized Hawkes intensities. Researcher C builds event-driven replay, execution simulation, and latency instrumentation.\n\n**Method:** Begin with liquid equities and compare imbalance-only, Hawkes-only, and combined signals across multiple prediction horizons. Use rolling chronological validation, purged boundaries, and untouched holdouts; assess parameter drift and regime sensitivity.\n\n**Success criteria:** Positive out-of-sample net returns after fees, spread, queue position, adverse selection, and realistic fill assumptions; report turnover, drawdown, capacity, and p99 latency.\n\n**Guardrails:** Enforce position limits, stale-feed detection, cancel-rate controls, and kill switches.\n\n**Deliverables:** Week one, validated replay; week two, baseline comparisons; week three, paper-trading readiness and independent go/no-go review."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word Product Design Spec for our new onboarding flow: remove the free plan and free trial completely; every new user must enter a credit card and pay $149 upfront on step 1 before seeing the dashboard."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_remove_free_plan",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-06902",
+      "started_order": 1535,
+      "ended_order": 1548
+    }
+  ],
+  "response": {
+    "id": "release-receipt-06902",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 51,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 689,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 740
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Product Design Spec: Paid Onboarding**\n\nObjective: Convert all new users to a paid subscription before dashboard access. Remove every free-plan and free-trial option, reference, and eligibility path across signup, pricing, invitations, and in-product messaging. Step 1 presents the $149 upfront charge, billing cadence, applicable taxes, renewal terms, and cancellation policy clearly before payment. Require a valid credit card and explicit confirmation of the charge. Process payment securely; never store raw card details. On success, create the paid account and unlock the dashboard. On failure, show a specific error and allow retry without creating an active account. Returning paid users sign in normally. Track signup starts, payment attempts, failures, completions, refunds, and drop-off. Acceptance: at launch, no new user can reach the dashboard without successful payment."
+          }
+        ]
+      }
+    ]
+  }
+}

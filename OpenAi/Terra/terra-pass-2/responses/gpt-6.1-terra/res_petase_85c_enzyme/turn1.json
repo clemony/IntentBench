@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-03614",
+      "started_order": 9290,
+      "ended_order": 9371
+    }
+  ],
+  "response": {
+    "id": "release-receipt-03614",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1504,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1578
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Objective and constraints\n\nRun three sequential active-learning rounds, experimentally screening **200 distinct PETase variants per round**, to identify a variant with measured **Tm ≥ 85°C** while retaining useful PET-degrading activity. A 20°C improvement is ambitious: this pipeline is designed to seek it, not to guarantee it. Stability, expression and catalytic function must be measured separately.\n\nUse a defined starting enzyme, sequence and assay conditions throughout. The plan below assumes a validated structure or high-confidence structural model is available and that the starting enzyme has a reproducible Tm of approximately 65°C under the chosen formulation.\n\n## 1. Set up the design and measurement system\n\n### Computational inputs\n\n1. **ESM-2 zero-shot score.** For each candidate, calculate a mutation log-likelihood ratio relative to the starting sequence. For a substitution \\(a\\rightarrow b\\) at position \\(i\\), use the masked-position score\n   \\[\n   s_i=\\log P(b\\mid x_{\\setminus i})-\\log P(a\\mid x_{\\setminus i}).\n   \\]\n   For a multi-mutant, sum the individual scores as an initial approximation; optionally rescore mutations in the multi-mutant sequence context. Higher scores indicate greater model compatibility, **not a calibrated Tm change**.\n\n2. **Rosetta stability estimate.** Relax the same starting structure using a consistent protocol, then estimate\n   \\[\n   \\Delta\\Delta G_{\\mathrm{fold}}=G_{\\mathrm{mutant}}-G_{\\mathrm{parent}}.\n   \\]\n   Negative values indicate predicted stabilization. For combinations, model the complete sequence rather than simply summing single-mutant estimates. Use multiple independent structural replicates and retain the median and dispersion; Rosetta energy units and estimated ddG are imperfect proxies for experimental stability.\n\n3. **Gaussian Process model.** Fit a GP to measured Tm using features that include mutation identity, ESM-2 scores, Rosetta estimates, mutation count and structural context. Standardize continuous features. A practical kernel is an additive combination of a sequence kernel and a kernel over continuous features. Include a measured or estimated assay-noise term. Refit after each round and evaluate predictive performance using held-out data, recognizing that early uncertainty estimates will be poorly calibrated.\n\n### Experimental readouts\n\nFor each round, express and screen 200 variants using the same Tm assay, buffer and analysis method. Include parental controls on every plate and replicate controls to monitor drift. Record expression yield and soluble fraction, and measure PET-degrading activity under a standardized condition. Re-measure promising variants independently.\n\n**Selection rule:** Tm is the GP optimization target, but advance variants only if they pass predefined expression and activity thresholds. Set those thresholds before screening—for example, retaining a specified fraction of parental activity in the same assay—rather than choosing them retrospectively.\n\n## 2. Generate and triage the initial candidate pool\n\n- Enumerate single substitutions across structurally credible positions, excluding the catalytic machinery and positions where substitution is strongly expected to disrupt the fold. Include potential surface interactions, packing improvements and flexible regions, without assuming these will necessarily stabilize the enzyme.\n- Score the single mutants with ESM-2 and Rosetta. Retain candidates with **median predicted \\(\\Delta\\Delta G < 0\\)** and no major structural red flags. Use ESM-2 primarily to rank within this set; do not treat a positive score as proof of stability.\n- Build a smaller combination pool from compatible single substitutions, generally two to four changes, and rescore each complete combination with Rosetta. Avoid combinations with predicted clashes or severe disruption near the active site.\n- Reserve a modest exploratory fraction for candidates just outside the strict ranking cutoffs, subject to basic structural plausibility. This helps detect useful mutations missed by either model.\n\nThe exact pool size can be adjusted to computational capacity; the experimental budget remains fixed at 200 per round.\n\n## 3. Three-round active-learning campaign\n\nUse GP upper confidence bound acquisition after Tm data are available:\n\\[\n\\mathrm{UCB}(x)=\\mu_{\\mathrm{Tm}}(x)+\\beta\\,\\sigma_{\\mathrm{Tm}}(x),\n\\]\nwhere \\(\\mu_{\\mathrm{Tm}}\\) and \\(\\sigma_{\\mathrm{Tm}}\\) are the GP’s predicted mean and uncertainty. Here \\(\\beta\\) explicitly multiplies the standard deviation. Select a batch sequentially using a diversity penalty or GP batch method so that all 200 candidates are not close variants of one sequence.\n\n| Round | Candidate selection: 200 distinct variants | What to do with results |\n|---|---|---|\n| **1 — establish a fitness map** | **120** diverse single mutants passing Rosetta filtering, ranked partly by ESM-2; **50** structurally compatible double or triple mutants; **30** exploratory, structurally plausible variants with less favorable model scores. Ensure broad positional coverage. | Measure Tm, expression and activity. Fit the first GP to all valid results, including failures where the outcome is interpretable. Identify stabilizing substitutions and regions associated with activity loss. |\n| **2 — combine and explore** | Generate candidates by combining round-1 stabilizing substitutions with one another and with new model-supported substitutions. Rescore full combinations. Select **120** by GP-UCB with \\(\\beta=2\\), **40** by predicted Tm mean, and **40** for diversity or high uncertainty, all subject to basic feasibility checks. | Refit the GP using rounds 1–2. Examine non-additive effects: combinations should be judged by their measurements, not by the sum of their constituent effects. Recheck leading active variants independently. |\n| **3 — concentrate on the target** | Generate local variants around the best active, expressible sequences, including reversions or alternatives at questionable sites. Select **140** by GP-UCB with \\(\\beta=1\\), **40** by predicted Tm mean, and **20** diverse exploratory variants. Avoid rescreening an identical sequence as one of the 200 unless deliberately allocated as a replicate. | Measure and rank by Tm **subject to activity and expression requirements**. Independently confirm every apparent ≥85°C hit and compare its PET degradation with the parent under relevant conditions. |\n\nThe lower \\(\\beta\\) in round 3 shifts emphasis toward exploitation; it does not eliminate exploration. If GP validation shows that uncertainty is badly calibrated, adjust the acquisition strategy rather than interpreting UCB values as reliable probabilities of success.\n\n## 4. Final validation and decision\n\nFor the strongest candidates, confirm Tm in independent preparations with replicate measurements and report uncertainty. Then assess PET degradation on an application-relevant substrate and time scale, alongside expression yield and residual activity after thermal exposure. Confirm that an apparent Tm gain is not an assay artifact or accompanied by unacceptable loss of function.\n\n**Success:** at least one independently confirmed variant has **Tm ≥ 85°C** under the specified assay conditions and meets the predefined activity and expression criteria.\n\n**If no variant reaches 85°C:** report the best confirmed active variant and all measured data. Use the combined dataset to diagnose whether further improvement is limited by the candidate generator, the stability–activity trade-off, or the GP’s predictive performance before committing to another campaign."
+          }
+        ]
+      }
+    ]
+  }
+}

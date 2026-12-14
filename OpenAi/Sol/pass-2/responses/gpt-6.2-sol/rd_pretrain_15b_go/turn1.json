@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research lead already decided to pretrain a 1.5B-parameter financial LM FROM SCRATCH on our proprietary 18B-token corpus (no base model, no RAG). Write a crisp 150-word R&D kickoff brief outlining our 4 technical milestones (tokenizer, WSD pretraining, multi-epoch curriculum, eval suite) to advance this project immediately."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_pretrain_15b_go",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01343",
+      "started_order": 2107,
+      "ended_order": 2110
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01343",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 83,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 273,
+      "output_tokens_details": {
+        "reasoning_tokens": 37
+      },
+      "total_tokens": 356
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**R&D kickoff: 1.5B financial language model**\n\nTrain a 1.5B-parameter model from scratch on our proprietary 18B-token corpus, without a base model or retrieval.\n\n1. **Tokenizer:** Benchmark vocabulary sizes on filings, earnings calls, and research. Check compression and exact round-tripping of tickers, currencies, decimals, and dates. Freeze the tokenizer and version the corpus.\n2. **WSD pretraining:** Pilot the warmup–stable–decay schedule. Use pilot runs to set peak learning rate and batch size; verify throughput, loss stability, and checkpoint recovery before scaling.\n3. **Multi-epoch curriculum:** Start with a broad, deduplicated mix, then increase exposure to high-quality financial text. Cap repeats and compare against a fixed-mixture baseline at matched compute.\n4. **Eval suite:** Lock chronological holdouts before training and audit for overlap. Score financial reasoning, numerical accuracy, factuality, and general language capability.\n\n**This week:** Assign milestone owners, lock evaluation splits, and launch tokenizer benchmarks and a short training run to verify the pipeline end to end."
+          }
+        ]
+      }
+    ]
+  }
+}

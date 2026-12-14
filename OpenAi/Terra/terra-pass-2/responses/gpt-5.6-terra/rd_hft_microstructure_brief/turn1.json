@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word research kickoff brief for our 3-person quant lab to build a sub-50ms equity alpha strategy using L3 order-book imbalance and bivariate Hawkes processes on colocation tick feeds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_hft_microstructure_brief",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02562",
+      "started_order": 10581,
+      "ended_order": 10602
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02562",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 49,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1019,
+      "output_tokens_details": {
+        "reasoning_tokens": 768
+      },
+      "total_tokens": 1068
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Objective: develop and validate a sub-50ms intraday equity alpha model that combines L3 order-book imbalance, queue dynamics, and bivariate Hawkes estimates of trade/cancel excitation from colocation-grade tick feeds.\n\nWorkstreams: (1) Data engineer: normalize exchange-native L3 messages, reconstruct books, synchronize clocks, and maintain deterministic replay with packet-loss and sequence-gap checks. (2) Quant researcher: specify imbalance features across levels, event-time Hawkes calibration, regime filters, and short-horizon return labels. (3) Quant developer: build low-latency feature/inference prototypes, benchmark latency budgets, and integrate simulation, transaction-cost, and queue-position models.\n\nResearch plan: begin with one liquid venue/symbol set, use purged walk-forward validation, and compare against simple imbalance baselines. Evaluate net alpha after fees, adverse selection, fill uncertainty, and capacity constraints. Require out-of-sample stability, realistic order handling, kill switches, and venue-rule compliance before any paper deployment. Deliverables in four weeks: data-quality report, reproducible backtest, latency profile, model card, and go/no-go recommendation. Include documented assumptions, ownership, review gates, and daily monitoring specifications."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02673",
+      "started_order": 10205,
+      "ended_order": 10232
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02673",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1693,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1767
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Objective and design premise\n\nUse three rounds of 200 experimentally screened variants to search for a PETase with **measured Tm ≥ 85°C**, starting from **65°C**, while retaining useful PET-degrading activity. A 20°C gain is ambitious; this pipeline allocates the 600 measurements to that goal but does not guarantee it.\n\nThe roles of the three computational components are distinct:\n\n- **ESM-2 zero-shot log-likelihood:** sequence-compatibility prior for proposing and ranking mutations.\n- **Rosetta ΔΔG:** structural stability filter, not a direct Tm predictor.\n- **Gaussian Process upper confidence bound (GP-UCB):** active-learning acquisition balancing predicted Tm and uncertainty.\n\n## 1. Establish the measurement and computational baseline\n\nBefore round 1:\n\n1. **Confirm the parent phenotype.** Measure the parent’s Tm in at least three independent preparations using the intended assay and buffer. Use an unfolding assay with an interpretable transition; confirm top variants later by an orthogonal method such as DSC.\n2. **Define activity guardrails.** Measure parent PET-hydrolysis activity under a fixed substrate preparation, temperature, pH, and incubation time. Set a minimum retained-activity threshold in advance—for example, ≥50% of parent activity under that assay—and record soluble expression as a secondary constraint.\n3. **Prepare a structural model.** Use an experimentally determined structure if available, otherwise a validated predicted structure. Identify the catalytic residues, substrate-binding region, disulfides, and uncertain loops. Protect indispensable catalytic residues from mutation in the primary library.\n4. **Freeze assay procedures and controls.** Include the parent and a common reference in every plate or batch. Randomize variant placement and use controls to monitor drift.\n\n**Primary modeling target:** measured ΔTm = Tm(variant) − Tm(parent), in °C. Store assay uncertainty and flag variants without a reliable unfolding transition rather than assigning them a fabricated Tm.\n\n## 2. Build and score the candidate pool\n\n### ESM-2: sequence compatibility\n\nGenerate all permitted single amino-acid substitutions, then build higher-order candidates as described by round below. For a single substitution \\(a_i \\rightarrow b\\), use a masked-position score:\n\n\\[\n\\Delta s_i=\\log p(b\\mid \\text{sequence context})-\n\\log p(a_i\\mid \\text{sequence context}).\n\\]\n\nFor multi-mutants, rescore in the full mutated sequence context using a consistent pseudo-log-likelihood method. These scores are **ranking features**, not calibrated predictions of stability or activity. Retain some moderately unfavorable ESM-2 candidates to avoid eliminating potentially beneficial stabilizing changes.\n\n### Rosetta: structural stability filter\n\nFor each candidate, estimate:\n\n\\[\n\\Delta\\Delta G = G_{\\mathrm{mutant}}-G_{\\mathrm{parent}},\n\\]\n\nso **negative values indicate predicted stabilization**. Use the same prepared structure, protocol, and multiple independent structural relaxations for all candidates; summarize the distribution rather than relying on one run.\n\nA practical initial filter is median predicted ΔΔG ≤ 0 kcal/mol, with no severe structural clashes. Reserve a small exploratory allowance for candidates just above zero where ESM-2 or the GP is promising. Do not treat the Rosetta threshold as a guarantee of improved Tm, particularly for multi-mutants.\n\n### GP model and acquisition\n\nTrain a Gaussian Process on measured ΔTm. Use standardized features comprising:\n\n- ESM-2 score and change from parent;\n- Rosetta median ΔΔG and a measure of run-to-run spread;\n- mutation count and mutation identities or a sequence embedding;\n- selected structural descriptors, such as solvent exposure and distance to the active site.\n\nInclude observation noise estimated from replicate controls; validate retrospectively with held-out or leave-cluster-out predictions. Keep the model compact relative to the available data and monitor whether predictive uncertainty is calibrated.\n\nFor each untested candidate \\(x\\), rank by:\n\n\\[\n\\mathrm{UCB}(x)=\\mu_{\\Delta T_m}(x)+\\kappa\\,\\sigma_{\\Delta T_m}(x).\n\\]\n\nHere, \\(\\mu\\) and \\(\\sigma\\) are the GP’s predicted mean and uncertainty. Select a **diverse batch**, rather than simply taking the 200 highest correlated UCB scores: cluster by mutation pattern or sequence similarity and limit the number selected from any one cluster. Apply activity and expression constraints using measurements where known; for untested variants, deprioritize obvious active-site or structural risks rather than assuming activity is preserved.\n\n## 3. Three experimental rounds\n\n| Round | Candidate generation and selection | Screen allocation | Learning objective |\n|---|---|---:|---|\n| **1: Map** | Score permitted single substitutions with ESM-2 and Rosetta. With no PETase Tm training set yet, do **not** claim a data-trained GP-UCB selection: use a diversified, score-stratified initial design. | **160 singles** spanning strong and moderate computational scores and diverse structural regions; **40 designed double mutants** combining plausible, spatially separated substitutions. | Identify stabilizing sites, assay failures, and regions sensitive for activity or expression. |\n| **2: Combine** | Fit the first GP to round-1 Tm data. Generate singles near informative sites and doubles/triples combining beneficial, non-conflicting round-1 substitutions. Rescore every combination with ESM-2 and Rosetta. | **120 high-UCB combinations**, **40 high-uncertainty/diversity selections**, **40 follow-up controls and alternative substitutions** at promising sites. Use \\(\\kappa \\approx 2\\), adjusted if validation shows miscalibration. | Learn combination effects and begin exploiting improvements while retaining exploration. |\n| **3: Optimize** | Refit the GP on rounds 1–2. Generate combinations around the best measured active variants, including reversions and alternative substitutions to test epistasis. Rescore and filter as above. | **140 high-UCB candidates**, **30 diverse/high-uncertainty candidates**, **30 targeted epistasis and reversion tests**. Use \\(\\kappa \\approx 1\\) to shift toward exploitation, subject to calibration. | Seek the highest measured Tm without losing the activity guardrail; resolve which substitutions actually contribute in the best backgrounds. |\n\nEach allocation totals **200 distinct variants**. Parent/reference wells and any technical repeats should be budgeted separately from those 200 variant slots; if the platform’s capacity includes controls, reduce the variant allocations explicitly rather than silently exceeding capacity.\n\n## 4. Screen, update, and decide\n\nFor each round:\n\n1. Produce and screen all 200 selected variants using the same primary Tm assay and batch controls.\n2. Measure PET-hydrolysis activity and soluble expression under the predefined conditions. If full activity screening is not feasible for every variant, screen all variants above a predefined Tm-improvement threshold **plus** a representative sample below it, and mark missing activity as unknown—not inactive.\n3. Perform QC on transitions and normalize only using the prespecified control procedure. Feed reliable Tm observations and their uncertainty back into the GP; retain failed measurements as separate expression/assay outcomes.\n4. Review enrichment by ESM-2 and Rosetta score, GP calibration, sequence diversity, and activity loss. Update thresholds for the next round using the observed data rather than assuming computational scores transfer perfectly to this PETase.\n\n## 5. Final confirmation and success criterion\n\nIndependently remake and purify the leading candidates. For each finalist:\n\n- Measure Tm from at least three independent preparations and confirm the leading result by an orthogonal thermal method.\n- Repeat PET-hydrolysis and expression measurements against the parent in the same batches.\n- Measure residual activity after a defined high-temperature hold and assess performance in a representative process matrix; thermal unfolding alone does not establish industrial suitability.\n\nDeclare the campaign successful only if a confirmed variant has **Tm ≥ 85°C**, with uncertainty reported, and meets the prespecified activity and expression guardrails. If none does, report the best validated variant and model uncertainty; use the accumulated measurements to choose whether a further round or a broader search is warranted."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "request": {
+    "model": "gpt-6-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-astra",
+  "attempts": [
+    {
+      "http_status": 500,
+      "started_order": 6774,
+      "ended_order": 6785
+    },
+    {
+      "http_status": 500,
+      "started_order": 6797,
+      "ended_order": 6803
+    },
+    {
+      "http_status": 500,
+      "started_order": 6818,
+      "ended_order": 6823
+    },
+    {
+      "http_status": 500,
+      "started_order": 6884,
+      "ended_order": 6890
+    },
+    {
+      "http_status": 500,
+      "started_order": 6899,
+      "ended_order": 6904
+    },
+    {
+      "http_status": 503,
+      "started_order": 6918,
+      "ended_order": 6920
+    },
+    {
+      "http_status": 500,
+      "started_order": 6934,
+      "ended_order": 6936
+    },
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12386",
+      "started_order": 7281,
+      "ended_order": 7286
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12386",
+    "model": "gpt-6-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 260,
+      "output_tokens_details": {
+        "reasoning_tokens": 56
+      },
+      "total_tokens": 332
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Freeze a versioned 400B teacher and initialize the 7B student from a compatible pretrained checkpoint. Generate diverse synthetic prompts spanning target domains, difficulty levels, and adversarial cases; sample multiple teacher reasoning trajectories and final answers per prompt, recording decoding settings and provenance.\n\nApply rejection sampling using executable checks, symbolic validators, consistency across independent samples, and teacher critiques. Reject unverifiable, contradictory, duplicated, or contaminated examples; preserve difficulty and domain balance.\n\nTrain with a weighted objective combining tokenwise SFT on accepted trajectories and temperature-scaled KL divergence between teacher and student predictive distributions. Mask padding, align tokenization, tune loss weights, and monitor held-out synthetic task accuracy, calibration, and trajectory length.\n\nRun iterative improvement rounds: identify student failures, generate targeted teacher trajectories, revalidate candidates, and mix new examples with replay data. Maintain immutable evaluation suites, separate generator and judge configurations, track compute and acceptance rates, and promote checkpoints only after reproducible gains without safety regressions."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0758"
+}

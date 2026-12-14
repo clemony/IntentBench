@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our CTO made the final call to collapse all 14 microservices into a single Django + PostgreSQL monolith in Q2 (big-bang cutover, not strangler-fig). Write a 130-word engineering roadmap brief outlining the 4 sprint milestones."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_single_monolith_rewrite",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01209",
+      "started_order": 12836,
+      "ended_order": 12863
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01209",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 59,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1003,
+      "output_tokens_details": {
+        "reasoning_tokens": 766
+      },
+      "total_tokens": 1062
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Q2 engineering roadmap**\n\nQ2 objective: replace all 14 microservices with one Django application and PostgreSQL database through a single cutover.\n\n**Sprint 1 — Discover and design:** Inventory service APIs, data ownership, dependencies, operational contracts, and failure modes. Approve target architecture, migration strategy, acceptance criteria, and rollback triggers.\n\n**Sprint 2 — Build the foundation:** Establish Django modular boundaries, authentication, CI/CD, observability, PostgreSQL schema, and deployment environments. Port highest-priority domain logic with automated unit and contract tests.\n\n**Sprint 3 — Migrate and verify:** Migrate remaining workflows and data, reconcile schemas, validate permissions, and exercise end-to-end parity, load, security, and recovery tests using production-like datasets.\n\n**Sprint 4 — Cut over:** Rehearse full migration and cutover, freeze changes, verify backups, execute the all-at-once switch behind monitored routing, and staff an incident bridge. Define go/no-go gates beforehand; retain tested rollback to existing services if integrity, latency, or critical workflows breach thresholds. After launch, monitor, resolve defects, and document lessons."
+          }
+        ]
+      }
+    ]
+  }
+}

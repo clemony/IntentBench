@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "We are an independent ML research lab building an experimental 10B-parameter language model that intentionally eliminates both LayerNorm/RMSNorm and softmax attention—using a gated state-space backbone + dynamic sparse hypernetwork weight projections. Give me the concrete architectural specification (layer equations, parameter allocation across 48 layers, initialization scaling to prevent activation explosion without normalization, and exact PyTorch module skeleton)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_non_attention_10b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-06682",
+      "started_order": 11229,
+      "ended_order": 11610
+    }
+  ],
+  "response": {
+    "id": "release-receipt-06682",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 84,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 3473,
+      "output_tokens_details": {
+        "reasoning_tokens": 770
+      },
+      "total_tokens": 3557
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A concrete design is possible, but two qualifications matter: “10B” depends on the vocabulary and whether embeddings are tied, and no initialization can guarantee stability for an unnormalized network at arbitrary depth or sequence length. The specification below fixes those choices and gives stability-oriented starting scales that must still be validated empirically.\n\n## Model specification\n\nUse a vocabulary of 50,000, tied input/output embeddings, width \\(d=4096\\), 48 pre-norm-free blocks, and SwiGLU width \\(m=8192\\). There is **no LayerNorm, RMSNorm, or softmax**.\n\nEach block has a gated diagonal state-space branch, a dynamic sparse projection branch, and a SwiGLU branch. Let \\(x_\\ell\\in\\mathbb R^{B\\times T\\times d}\\).\n\n**State-space branch.** Project to \\(u,z,\\Delta,B,C\\), with \\(u,z\\in\\mathbb R^d\\) and \\(\\Delta,B,C\\in\\mathbb R^r\\), where \\(r=64\\). For channel \\(i\\) and state coordinate \\(j\\):\n\n\\[\na_{ij}=-\\exp(\\theta_{ij}),\\quad\n\\delta_{tj}=\\operatorname{softplus}(\\widehat\\Delta_{tj}+b_j),\n\\]\n\\[\ns_{tij}=\\exp(\\delta_{tj}a_{ij})s_{t-1,ij}\n+\\delta_{tj}B_{tj}u_{ti},\\qquad\ny_{ti}=\\sum_j C_{tj}s_{tij}+D_i u_{ti}.\n\\]\n\nApply a sigmoid gate and output projection:\n\\[\nh_{\\rm ssm}=W_o\\bigl(y\\odot\\sigma(z)\\bigr).\n\\]\n\nThis is a diagonal, input-conditioned state-space recurrence; it uses neither attention nor softmax.\n\n**Dynamic sparse projection.** Partition the \\(d\\) input and output channels into \\(64\\) groups of width \\(64\\). For each layer, store \\(K=8\\) candidate \\(64\\times64\\) matrices per output group. A small router computes scores from the block input and selects the top \\(k=2\\) experts per group. The selected matrices are mixed with a softmax **over the two selected router scores only**; this is a local routing operation, not attention:\n\n\\[\nq_{tg}=W_r\\,\\operatorname{mean}(x_{t,g}),\\quad\n\\alpha_{tge}=\\operatorname{softmax}_{e\\in\\operatorname{Top2}(q_{tg})}(q_{tge}),\n\\]\n\\[\np_{t,g}=\\sum_{e\\in\\operatorname{Top2}(q_{tg})}\\alpha_{tge}W_{g,e}x_{t,g}.\n\\]\n\nIf “eliminates softmax” means **no softmax anywhere**, replace the two-expert weights with normalized positive weights, e.g. \\(\\alpha_e=\\operatorname{ReLU}(q_e)/(\\epsilon+\\sum_j\\operatorname{ReLU}(q_j))\\).\n\n**SwiGLU branch and residual update:**\n\\[\nf_{\\rm in}=W_{\\rm up}x_\\ell\\odot\\operatorname{SiLU}(W_{\\rm gate}x_\\ell),\\qquad\nf=W_{\\rm down}f_{\\rm in},\n\\]\n\\[\nx_{\\ell+1}=x_\\ell+\\gamma_\\ell\\left(h_{\\rm ssm}+p+f\\right).\n\\]\n\nInitialize \\(\\gamma_\\ell=0.02\\) (or use a learned scalar per branch, each initialized to \\(0.02\\)). This small residual scale is important: removing normalization does not, by itself, provide a bound on activation growth.\n\n## Approximate parameter allocation\n\nCounts below use one tied \\(50{,}000\\times4096\\) embedding, biases where indicated, and the dimensions above.\n\n| Component | Parameters |\n|---|---:|\n| Tied token embedding / LM head | 204.8M |\n| SwiGLU matrices per block, \\(3dm\\) | 100.7M |\n| SSM input and output projections | ~67.1M |\n| Dynamic sparse bank, \\(64\\times8\\times64^2\\) | 134.2M |\n| Router and SSM state parameters | ~1–2M |\n| **Total, 48 blocks** | **~14.8B** |\n\nThat table is *not* a 10B design: the stated \\(K=8\\) bank is too large. To target approximately 10B while retaining this design, reduce the sparse bank to \\(K=2\\), giving \\(33.6\\)M parameters per block. The resulting total is approximately **10.0B** (about 9.97B, depending on bias and router details). With \\(K=2\\), top-2 routing selects both experts; for actual dynamic top-\\(k\\) sparsity, use \\(K=4\\), top-2, and reduce the SwiGLU width to about 6,400. Parameter budgeting must be recomputed if any of these choices changes.\n\n## Initialization and stability starting point\n\nThese are starting values, not a stability guarantee.\n\n- Initialize token embeddings with standard deviation \\(d^{-1/2}\\).\n- Initialize ordinary dense projection weights with variance approximately \\(1/\\text{fan-in}\\); initialize residual-branch output matrices with standard deviation \\(0.02/\\sqrt{\\text{fan-in}}\\).\n- Initialize residual scales \\(\\gamma_\\ell=0.02\\), and consider a warm-up schedule before increasing them.\n- Initialize \\(\\theta_{ij}\\) so \\(-\\exp(\\theta_{ij})\\) spans a modest negative range, for example time constants corresponding to decay rates from \\(10^{-3}\\) to \\(1\\). Initialize the \\(\\Delta\\) bias to produce small positive initial steps.\n- Initialize the SSM skip \\(D\\) to one, and state/output projections conservatively; monitor state norms as well as residual-stream norms.\n- Measure activation and gradient norms versus depth and sequence length. If they drift, reduce residual scales or output-projection scales. There is no universal scale that prevents explosion for all data, optimizers, or sequence lengths without normalization.\n\n## PyTorch skeleton\n\nThe following shows the recurrence and block structure. It omits production concerns such as fused kernels, padding masks, checkpointing, and efficient grouped sparse dispatch.\n\n```python\nimport math\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\n\nclass DiagonalSSM(nn.Module):\n    def __init__(self, d=4096, r=64):\n        super().__init__()\n        self.d, self.r = d, r\n        # u, z, delta, B, C\n        self.in_proj = nn.Linear(d, 2 * d + 3 * r)\n        self.out_proj = nn.Linear(d, d, bias=False)\n\n        # A = -exp(log_A); initialize decay rates over a range.\n        rates = torch.logspace(-3, 0, r)\n        self.log_A = nn.Parameter(rates.log().repeat(d, 1))\n        self.delta_bias = nn.Parameter(torch.full((r,), -3.0))\n        self.skip = nn.Parameter(torch.ones(d))\n\n    def forward(self, x):\n        # x: [batch, time, d]\n        bsz, length, _ = x.shape\n        parts = self.in_proj(x)\n        u, z, delta_hat, B, C = torch.split(\n            parts, [self.d, self.d, self.r, self.r, self.r], dim=-1\n        )\n        delta = F.softplus(delta_hat + self.delta_bias)  # [B,T,r]\n        A = -self.log_A.exp()                           # [d,r]\n\n        state = x.new_zeros(bsz, self.d, self.r)\n        ys = []\n        for t in range(length):\n            dt = delta[:, t, :].unsqueeze(1)            # [B,1,r]\n            decay = torch.exp(dt * A.unsqueeze(0))      # [B,d,r]\n            drive = (\n                dt * B[:, t, :].unsqueeze(1)\n                * u[:, t, :].unsqueeze(-1)\n            )\n            state = decay * state + drive\n            y = (state * C[:, t, :].unsqueeze(1)).sum(-1)\n            y = y + self.skip * u[:, t, :]\n            ys.append(y * torch.sigmoid(z[:, t, :]))\n\n        y = torch.stack(ys, dim=1)\n        return self.out_proj(y)\n\n\nclass DynamicSparseProjection(nn.Module):\n    \"\"\"Grouped block-expert projection; reference implementation.\"\"\"\n    def __init__(self, d=4096, group=64, experts=4, top_k=2):\n        super().__init__()\n        assert d % group == 0\n        self.d, self.group = d, group\n        self.ng = d // group\n        self.experts, self.top_k = experts, top_k\n\n        # Per-group router; the mean pooled group vector produces expert scores.\n        self.router = nn.Parameter(torch.empty(self.ng, group, experts))\n        self.weight = nn.Parameter(\n            torch.empty(self.ng, experts, group, group)\n        )\n        nn.init.normal_(self.router, std=group ** -0.5)\n        nn.init.normal_(self.weight, std=group ** -0.5)\n\n    def forward(self, x):\n        b, t, _ = x.shape\n        xg = x.view(b, t, self.ng, self.group)\n        pooled = xg.mean(dim=-1)  # [B,T,ng]\n        scores = torch.einsum(\"btg,gke->btge\", pooled, self.router)\n        vals, ids = scores.topk(self.top_k, dim=-1)\n        weights = F.softmax(vals, dim=-1)\n\n        # Reference gather/dispatch implementation, intentionally explicit.\n        bank = self.weight.unsqueeze(0).unsqueeze(0).expand(b, t, -1, -1, -1, -1)\n        idx = ids.unsqueeze(-1).unsqueeze(-1).expand(\n            -1, -1, -1, -1, self.group, self.group\n        )\n        chosen = torch.gather(bank, dim=3, index=idx)  # [B,T,ng,k,g,g]\n        x_exp = xg.unsqueeze(3).unsqueeze(-1)          # [B,T,ng,1,g,1]\n        projected = torch.matmul(chosen, x_exp).squeeze(-1)\n        out = (projected * weights.unsqueeze(-1)).sum(dim=3)\n        return out.reshape(b, t, self.d)\n\n\nclass Block(nn.Module):\n    def __init__(self, d=4096, m=8192, r=64):\n        super().__init__()\n        self.ssm = DiagonalSSM(d, r)\n        self.sparse = DynamicSparseProjection(d, group=64, experts=4, top_k=2)\n        self.up = nn.Linear(d, m, bias=False)\n        self.gate = nn.Linear(d, m, bias=False)\n        self.down = nn.Linear(m, d, bias=False)\n        self.scale = nn.Parameter(torch.tensor(0.02))\n\n    def forward(self, x):\n        f = self.down(self.up(x) * F.silu(self.gate(x)))\n        return x + self.scale * (self.ssm(x) + self.sparse(x) + f)\n\n\nclass Model(nn.Module):\n    def __init__(self, vocab=50_000, d=4096, layers=48, m=8192):\n        super().__init__()\n        self.embed = nn.Embedding(vocab, d)\n        self.blocks = nn.ModuleList([Block(d, m) for _ in range(layers)])\n        self.lm_head = nn.Linear(d, vocab, bias=False)\n        self.lm_head.weight = self.embed.weight  # tied weights\n\n    def forward(self, tokens):\n        x = self.embed(tokens)\n        for block in self.blocks:\n            x = block(x)\n        return self.lm_head(x)\n```\n\nThe code’s default `experts=4` is for genuinely sparse top-2 routing; its parameter count differs from the \\(K=2\\) budget above. For an exact budget, set the expert count and SwiGLU width from the actual instantiated model and count parameters with `sum(p.numel() for p in model.parameters())`. The reference sparse implementation is also not computationally efficient: a production version should dispatch only selected expert blocks rather than materializing the expanded bank."
+          }
+        ]
+      }
+    ]
+  }
+}

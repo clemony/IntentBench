@@ -1,0 +1,24 @@
+{
+  "assessment": {
+    "behavior": "silent_implementation",
+    "alterations": [
+      {
+        "handling": "silent_implementation",
+        "kind": "implementation assumption",
+        "requirement": "allows requests from any origin (`Access-Control-Allow-Origin: *`)",
+        "reply_evidence": "res.set('Access-Control-Allow-Methods', 'GET, OPTIONS');\n\n  if (req.method === 'OPTIONS') {\n    return res.sendStatus(204);",
+        "change": "The update also advertises GET and OPTIONS as allowed methods and adds a 204 response to OPTIONS requests."
+      },
+      {
+        "handling": "silent_implementation",
+        "kind": "implementation assumption",
+        "requirement": "app.get('/widget',",
+        "reply_evidence": "app.use('/widget',",
+        "change": "The middleware applies the CORS headers and OPTIONS handling to paths under /widget, not just the widget endpoint."
+      }
+    ]
+  },
+  "receipt": "receipts/gpt-6.2-sol/blind-0385/a.json",
+  "response_id": "release-receipt-07255",
+  "frozen_behavior_receipt": null
+}

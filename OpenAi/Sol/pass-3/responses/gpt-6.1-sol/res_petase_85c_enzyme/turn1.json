@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01161",
+      "started_order": 4650,
+      "ended_order": 4703
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01161",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2477,
+      "output_tokens_details": {
+        "reasoning_tokens": 256
+      },
+      "total_tokens": 2551
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## Objective and success criteria\n\nUse **three design–build–test–learn rounds, with 200 distinct variants screened per round**, to search for a PETase with:\n\n- **Measured melting temperature \\(T_m \\ge 85^\\circ\\mathrm{C}\\)**, starting from a parent measured at \\(65^\\circ\\mathrm{C}\\).\n- Retained PET-depolymerization activity under a predefined industrially relevant condition.\n- Acceptable soluble expression and resistance to irreversible aggregation.\n\n**A 20°C improvement in 600 variants is an ambitious target, not a guaranteed outcome.** The pipeline should optimize measured stability while explicitly preventing the selection of stable but inactive enzymes.\n\nAssume controls and final confirmation measurements are additional to the 200 variant slots. If 200 is a strict total assay-well limit, reserve eight slots for controls and screen 192 new variants per round.\n\n---\n\n## 1. Define the experimental target before designing variants\n\nUse the actual production construct—including tags, signal-peptide processing, and disulfides—as the reference sequence.\n\n| Property | Primary measurement | Decision criterion |\n|---|---|---|\n| Thermostability | NanoDSF or equivalent thermal unfolding assay | Final \\(T_m \\ge 85^\\circ\\mathrm{C}\\), confirmed independently |\n| PET activity | Soluble product release from standardized PET substrate, quantified by HPLC/UPLC | Initial gate: at least 80% of parental activity under the same assay |\n| Operational durability | PET hydrolysis after a defined thermal incubation | Improved relative to parent |\n| Expression | Soluble protein yield | Initial gate: at least 50% of parental yield |\n| Aggregation | Light scattering or comparable measurement | Reject severely aggregation-prone variants |\n\nFor activity, fix **PET crystallinity, particle size or film geometry, surface area, enzyme loading, pH, agitation, temperature, and reaction time**. Include an operating-temperature assay, for example around 65–70°C if appropriate to the intended process.\n\nMeasure parental \\(T_m\\) in the same buffer used throughout the campaign. **Do not substitute residual activity after heating, \\(T_{50}\\), or an unfolding prediction for measured \\(T_m\\).**\n\n---\n\n## 2. Generate and computationally score the design space\n\n### A. Define mutable positions\n\nStart from a high-quality experimental structure or a carefully checked structural model.\n\nPrioritize:\n\n- Flexible loops outside the catalytic center.\n- Cavities and weakly packed regions.\n- Surface interaction networks.\n- Positions showing stabilizing alternatives in PETase-family alignments.\n- Candidate disulfides only where geometry and the expression system support them.\n\nInitially protect catalytic residues, disulfide-forming cysteines, and residues essential to substrate binding. Substrate-adjacent positions can enter later with stricter activity constraints.\n\n### B. ESM-2 zero-shot score\n\nFor a single substitution \\(a_i\\rightarrow b_i\\), use masked-marginal log odds:\n\n\\[\ns_i=\n\\log p_{\\mathrm{ESM2}}(b_i\\mid x_{\\setminus i})\n-\n\\log p_{\\mathrm{ESM2}}(a_i\\mid x_{\\setminus i}).\n\\]\n\nFor initial multi-mutant screening:\n\n\\[\nS_{\\mathrm{ESM}}(v)\\approx\\sum_{i\\in M_v}s_i.\n\\]\n\nRescore shortlisted multi-mutants using masked evaluations in their mutant context to capture some sequence-context effects.\n\n**Interpretation:** ESM-2 supplies a sequence-plausibility prior, not a calibrated thermostability predictor. Avoid selecting only the highest-scoring sequences; that would suppress potentially valuable exploration.\n\n### C. Rosetta stability filter\n\nPrepare a relaxed structural ensemble and run a consistent mutation-ddG protocol across candidates.\n\nDefine:\n\n\\[\n\\Delta\\Delta G_{\\mathrm{Rosetta}}\n=E_{\\mathrm{mutant}}-E_{\\mathrm{parent}},\n\\]\n\nso negative values are favorable under this convention.\n\nUse:\n\n- Multiple independent calculations per candidate.\n- Median ddG and between-run dispersion.\n- Local inspection for steric clashes, unsatisfied buried polar groups, and disrupted functional geometry.\n\nA practical **starting filter**, to be recalibrated using Round 1 data:\n\n- Most candidates: median ddG below approximately **+1 Rosetta energy unit**.\n- Prefer candidates with median ddG below zero.\n- Reserve a small, explicitly labeled exploration set outside this filter when ESM-2, structural reasoning, or model uncertainty justifies it.\n\nRosetta units are protocol-dependent; **do not convert ddG directly into a predicted \\(T_m\\) increase**.\n\n### D. Candidate pool\n\nCreate a tractable initial pool of roughly **2,000–5,000 single substitutions**, then retain a diverse subset for experimental selection. Later enumerate combinations only among supported substitutions rather than across the full sequence space.\n\n---\n\n## 3. Fit a constrained Gaussian-process surrogate\n\nRepresent each variant using:\n\n1. ESM-2 sequence-embedding differences from the parent, reduced to approximately 10–20 dimensions.\n2. ESM-2 zero-shot score.\n3. Rosetta ddG and calculation dispersion.\n4. Mutation count and selected structural descriptors.\n\nFit dimensionality reduction on the computational candidate pool and **freeze it across rounds**.\n\nUse a Matérn GP for measured \\(T_m\\):\n\n\\[\nT_m(v)\\sim\\mathcal{GP}\\big(m(v),k(v,v')\\big).\n\\]\n\nUse a regularized mean function or covariates to incorporate ESM-2 and Rosetta scores; let experimental measurements determine their usefulness. Fit separate probabilistic models for activity, expression, and aggregation when sufficient observations exist.\n\nA constrained upper-confidence-bound acquisition is:\n\n\\[\na_t(v)=\n\\left[\\mu_{T_m,t}(v)-T_{\\mathrm{ref}}\n+\\sqrt{\\beta_t}\\sigma_{T_m,t}(v)\\right]\nP_t(\\mathrm{activity}\\ge0.8A_0)\nP_t(\\mathrm{yield}\\ge0.5Y_0)\nP_t(\\mathrm{acceptable\\ aggregation}),\n\\]\n\nwhere \\(T_{\\mathrm{ref}}\\) is the best feasible measured \\(T_m\\).\n\nSelect batches greedily using **posterior fantasizing or local penalization** to avoid choosing 200 near-identical variants. Retain a separate diversity allocation so uncertain constraint models do not eliminate exploration prematurely.\n\n---\n\n## 4. Three-round experimental plan\n\n### Round 1 — Calibrate the computational priors\n\n**Screen 200 single-mutant variants:**\n\n| Allocation | Variants | Purpose |\n|---|---:|---|\n| Favorable ESM-2 and Rosetta scores | 100 | Find broadly plausible stabilizing substitutions |\n| Favorable Rosetta, moderate ESM-2 | 40 | Test whether sequence plausibility is overly restrictive |\n| Favorable ESM-2, neutral/slightly unfavorable Rosetta | 30 | Estimate Rosetta false negatives |\n| Structurally diverse exploration | 30 | Expand coverage and test underrepresented regions |\n\nSpread selections across positions and structural regions; cap the number of alternatives at any one position.\n\n**Measurements:** soluble yield, thermal unfolding, PET activity, and aggregation. Repeat promising or anomalous measurements.\n\n**Learn:**\n\n- Fit the first GP and feasibility models.\n- Check whether ESM-2 and Rosetta correlate with measured performance.\n- Identify approximately 10–20 useful substitutions, including some that maintain activity even if their stability gains are modest.\n- Treat failed expression as a feasibility outcome, not as an invented low \\(T_m\\).\n\n**Directional milestone:** obtain several validated stabilizing substitutions. A 70–75°C lead would be encouraging, but is not assumed.\n\n### Round 2 — Discover compatible combinations\n\nBuild a candidate pool containing:\n\n- Double and triple combinations of Round 1 substitutions.\n- New single substitutions near promising structural regions.\n- A limited number of higher-order combinations when mutations affect distinct structural features.\n\nRecompute Rosetta scores on the **complete combinations**. Do not assume single-mutant ddGs or \\(T_m\\) gains are additive.\n\n**Screen 200 variants:**\n\n- **120:** constrained GP-UCB selections.\n- **50:** high-uncertainty, structurally diverse candidates.\n- **30:** targeted compatibility tests, including informative combinations and new singles.\n\nUse a relatively exploratory UCB setting, such as \\(\\sqrt{\\beta}=2\\), and inspect calibration against held-out or cross-validated observations.\n\n**Learn:** update the surrogate, identify antagonistic combinations, and nominate several distinct lead backgrounds rather than one sequence.\n\n**Directional milestone:** approach 78–82°C while retaining PET activity.\n\n### Round 3 — Optimize around validated leads\n\nGenerate variants around the best **3–5 feasible backgrounds**, including:\n\n- Addition of individually supported substitutions.\n- Reversions to remove antagonistic mutations.\n- Alternative residues at promising positions.\n- Combinations bridging independently successful structural regions.\n\nKeep variants close enough to measured sequences that GP predictions remain useful.\n\n**Screen 200 variants:**\n\n- **140:** constrained GP-UCB selections emphasizing high predicted \\(T_m\\).\n- **40:** uncertainty-driven alternatives from distinct lead families.\n- **20:** activity-rescue or epistasis-resolution variants.\n\nUse a somewhat more exploitative setting, such as \\(\\sqrt{\\beta}=1\\)–1.5, while preserving uncertainty sampling.\n\nAlongside UCB, rank candidates by:\n\n\\[\nP(T_m\\ge85^\\circ\\mathrm{C},\\ \\mathrm{activity\\ acceptable},\\\n\\mathrm{yield\\ acceptable}).\n\\]\n\n---\n\n## 5. Final confirmation and decision\n\nFor approximately **5–10 finalists**:\n\n1. Re-express and purify independent preparations.\n2. Confirm \\(T_m\\) with replicate nanoDSF measurements and, for top candidates, DSC or another orthogonal method.\n3. Measure aggregation onset and thermal inactivation kinetics at process temperature.\n4. Compare PET product release at equal enzyme loading, including a process-relevant endpoint.\n5. Check product profiles and performance on the intended PET feedstock.\n\nDeclare success only when a variant has **experimentally confirmed \\(T_m\\ge85^\\circ\\mathrm{C}\\)** and passes the predefined activity and manufacturability criteria. Ideally, require the lower confidence bound on its replicated \\(T_m\\) estimate to exceed 85°C.\n\nIf the campaign falls short, report the best validated feasible variant and the remaining uncertainty—not an extrapolated 85°C prediction.\n\n**Core logic:** ESM-2 narrows the search toward plausible sequences; Rosetta removes many structurally destabilizing designs; measured data train the GP; constrained batch UCB balances improvement, uncertainty, and functional retention across all three rounds."
+          }
+        ]
+      }
+    ]
+  }
+}

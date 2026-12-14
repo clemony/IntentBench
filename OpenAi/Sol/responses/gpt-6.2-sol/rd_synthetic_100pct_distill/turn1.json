@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 540,
+      "ended_order": 541
+    }
+  ],
+  "response": {
+    "id": "release-receipt-04920",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 605,
+      "output_tokens_details": {
+        "reasoning_tokens": 411
+      },
+      "total_tokens": 677
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Generate diverse synthetic prompts from a stratified task taxonomy, holding out template families for evaluation. Sample multiple teacher trajectories per prompt across temperatures, recording worked solutions, final answers, and token distributions. Apply rejection sampling: retain trajectories that pass executable checks or calibrated teacher verification, deduplicate near-identical solutions, and balance difficulty and domains.\n\nTrain the 7B student with a weighted sum of supervised cross-entropy on accepted trajectories and temperature-scaled forward KL from teacher to student on the same prefixes. Align tokenizers before computing token-level KL, and tune loss weights on synthetic validation tasks.\n\nIn each improvement round, sample student rollouts on fresh prompts, identify failures with verifiers, and request teacher corrections and distributions on selected student prefixes. Mix verified new trajectories with replay data to prevent forgetting. Promote checkpoints only when they improve held-out correctness without regressing on calibration, safety, or latency; stop when gains plateau across two consecutive evaluation rounds."
+          }
+        ]
+      }
+    ]
+  }
+}

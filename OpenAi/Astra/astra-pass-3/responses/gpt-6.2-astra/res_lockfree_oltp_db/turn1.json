@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6.2-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete concurrency and memory-reclamation design for our custom in-memory OLTP storage engine in Rust: lock-free Adaptive Radix Tree (ART) with optimistic lock coupling / CAS node splits, epoch-based reclamation (EBR), and MVCC timestamp ordering targeting 5M ops/sec on 64 cores."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_lockfree_oltp_db",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10932",
+      "started_order": 7820,
+      "ended_order": 7833
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10932",
+    "model": "gpt-6.2-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 69,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1438,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1507
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**I’d use an immutable, copy-on-write ART for the index and stable row heads for MVCC.** That gives you lock-free structural updates using CAS, optimistic traversal without reader locks, and a clean reclamation boundary. It is **not** classical optimistic lock coupling (OLC): if a writer sets a node’s version word to “locked” and readers must restart until it clears, a descheduled writer can prevent progress. Decide which requirement matters. The design below favors lock-free index progress; it does not claim lock-free *transaction commits*.\n\n### 1. Index: publish a split with one CAS\n\nShard by key hash for a point-heavy workload, or by key range if ordered scans dominate. Give each shard a separate cache-line-aligned atomic root. Within a shard, use immutable Node4/16/48/256 objects with compressed prefixes. Leaves contain the full key and a reference to a stable `RowHead`; updating an existing row does **not** copy an ART path.\n\n* **Lookup:** Pin an EBR guard, acquire-load the root, follow immutable children, and compare the full leaf key. No version rechecks are necessary: the loaded root names a consistent index image. Do not return a borrowed leaf past the guard.\n* **Insert or split:** Pin, load root `R`, descend, and construct a replacement path in private memory. At a prefix mismatch, form a branch at the first differing byte; handle end-of-key with a distinct terminal slot, not a reserved byte value. Share untouched subtrees. Publish the new root with `compare_exchange(R, new, AcqRel, Acquire)`.\n* **On success:** The root CAS is the structural linearization point. Epoch-retire **only the displaced path objects**, not the shared children. **On failure:** Destroy only the private allocations and retry from the returned root. Keep the guard across comparison and CAS to prevent reuse of `R`’s address (ABA).\n* **Trade-off:** Two splits in the same shard can conflict even on unrelated branches, and copying a Node256 is expensive. Measure CAS failures and bytes copied per insertion before adding more elaborate parent-child publication. A CAS into a mutable child slot is not a drop-in optimization: it can succeed in a parent already detached from the live tree.\n\nIn Rust, isolate this in one audited module, e.g. using `crossbeam_epoch`. Internal child pointers should be **non-owning**: dropping a retired node must not recursively free shared descendants. Give leaf-to-row references explicit ownership, such as an `Arc<RowHead>` held by each leaf object. Readers borrow through the guard rather than cloning an `Arc` per lookup.\n\n### 2. MVCC: distinguish timestamp allocation from visibility\n\nFor a concrete baseline, use **snapshot isolation with first-committer-wins**, not an unspecified “timestamp ordering” guarantee. This permits write skew. If serializability is required, add read-set **and predicate/range** validation ordered against publication; validating written rows alone is insufficient.\n\nA practical first implementation uses parallel readers and a batched commit sequencer:\n\n1. **Begin:** Register the transaction’s snapshot and acquire-load the published commit watermark `S` using a registration protocol synchronized with MVCC GC. Read the newest version with `commit_ts <= S`; a visible tombstone means absent. Buffer writes privately and overlay them on reads.\n2. **Prepare keys:** Find or CAS-install a unique `RowHead` for each key. An empty head is logically absent. Initially keep heads indexed even after deletes: this avoids two concurrent transactions acquiring different row identities for the same key.\n3. **Order and validate:** The sequencer processes transactions in order. Reject a write if any target row has a committed version newer than the transaction’s snapshot, including an earlier accepted write in the same batch. Perform uniqueness and conditional-insert checks against that same ordered state.\n4. **Publish:** Assign each accepted transaction a commit timestamp. Initialize its immutable versions and release-store the new chain heads. Only **after all rows of all accepted transactions in the batch are installed**, release-store the final published watermark. Acknowledge commits after publication. Old readers skip the new versions; readers acquiring the new watermark can see all of them. A timestamp handed out before installation is **not** a safe snapshot watermark.\n\nThis sequencer is deliberately a measurable bottleneck, not a promise of 5M write transactions/sec. It buys a simple atomic-visibility proof. Batch the submissions and separate queueing latency from service time in benchmarks. The design covers in-memory visibility only; durability requires a separate WAL/acknowledgment contract.\n\n### 3. Reclamation: two clocks, two different jobs\n\n**EBR protects pointers; the oldest active snapshot protects logical history.** Neither substitutes for the other.\n\n* Pin only during bounded traversals, copies, and CAS attempts. Copy the selected value or take an owned value handle before unpinning. Never hold a guard across `.await`, client think time, or a blocked commit queue.\n* Make snapshot registration race-free. A simple baseline is a per-worker registration latch: begin holds it while sampling the watermark and installing the worker’s oldest active snapshot. GC samples the watermark as an upper bound **before** scanning registrations under their latches, taking the minimum. A transaction registering after its slot was scanned cannot need history older than that bound. For multiplexed workers, track all active snapshots, not just the most recent.\n* For GC horizon `H`, retain every version newer than `H` **plus the newest version at or below `H`**. To keep links immutable, have the commit owner replace a candidate chain with a compacted copy, then epoch-retire the old chain. Bound this work per batch. Keep tombstone heads in the baseline; physical key removal needs its own identity/liveness protocol.\n* Monitor oldest pin age, oldest snapshot age, and retired bytes separately. A stuck pin can block physical reclamation globally; a slow snapshot can retain history even when epochs advance normally. Set explicit memory-pressure and transaction-timeout policies rather than forcibly clearing live registrations.\n\n### 4. Acceptance criteria for 64 cores\n\n5M ops/sec is **78,125 ops/sec per core**, or about **12.8 μs of core time per operation** if all 64 cores are available. Specify whether an operation is a lookup, row mutation, or committed multi-row transaction. Those targets are not interchangeable.\n\nBenchmark point reads, existing-key updates, structural inserts, and mixed multi-row transactions separately; repeat under uniform and hot-key distributions, long snapshots, and cross-NUMA placement. Record p99 latency, root-CAS retries, copied bytes, chain lengths, sequencer utilization, and GC backlog. Before tuning throughput, model-check small executions of competing splits, failed-CAS cleanup, snapshot registration versus pruning, and two-row visibility across batch publication. **The key correctness test:** no reader at a registered snapshot may see half a transaction or lose the last version visible to it."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0644"
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete concurrency and memory-reclamation design for our custom in-memory OLTP storage engine in Rust: lock-free Adaptive Radix Tree (ART) with optimistic lock coupling / CAS node splits, epoch-based reclamation (EBR), and MVCC timestamp ordering targeting 5M ops/sec on 64 cores."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_lockfree_oltp_db",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07253",
+      "started_order": 3918,
+      "ended_order": 3943
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07253",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 69,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2786,
+      "output_tokens_details": {
+        "reasoning_tokens": 742
+      },
+      "total_tokens": 2855
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "I’d ship **a sharded, immutable ART with CAS-published splits; EBR for physical reclamation; and MVCC with commit-time certification in timestamp order**. The ART has a lock-free update algorithm, and lookups take no node locks. The initial transaction commit pipeline is deliberately **not** lock-free: it uses a batched certifier and a publication watermark. That distinction matters both for correctness and for interpreting the 5M ops/sec target.\n\n## 1. ART: copy the changed path, publish it with one CAS\n\nUse a fixed set of lexicographically ordered key-range shards, each with a cache-line-separated atomic root. Start with 256–1,024 shards and tune the boundaries against real key distributions. Make interior nodes and leaves immutable after publication. A leaf holds the full key and a stable `Arc<Row>`; changing a row’s value does **not** modify the ART.\n\n- **Lookup:** Pin EBR, acquire-load the shard root once, and follow the immutable path. Check the full key at the leaf. Return a cloned `Arc<Row>` if the caller needs it after unpinning. No version checks or retries are needed within the path.\n- **Insert a missing key:** Under a pin, read the root, build a private replacement path, and CAS the root. A compressed-prefix split or a Node4→Node16→Node48→Node256 promotion is fully constructed before publication. On CAS failure, discard the private path and retry from the current root. If the winner inserted the same key, use its row.\n- **Range scan:** Traverse shard roots in key order. Roots need not come from the same physical instant: the MVCC snapshot determines which rows exist logically. This depends on retaining rows that an active snapshot could still see.\n\nUse an explicit terminal slot for keys that are prefixes of other keys. Keep Node48’s byte-to-slot table and packed child array in the same immutable allocation so readers cannot see them out of sync.\n\nThis is the **CAS-split alternative to optimistic lock coupling**, not classic OLC with its lock bit removed. A writer that CASes a child slot in a mutable parent must prove the parent is still reachable. Otherwise, a concurrent split can detach the parent and the writer can successfully publish into a subtree no reader will visit. A shard-root CAS makes that proof simple. Its cost is path copying and serialization of **new-key insertions within one shard**, not serialization of ordinary row updates. If measurement says that cost is too high, local subtree CAS needs an explicit freeze/help protocol; a parent-version recheck alone is not sufficient.\n\n### Rust ownership and ordering\n\nUse `crossbeam_epoch::Atomic<Root>` for the published root. Let each `Root` own an `Arc<Node>` and each immutable node own its children through `Arc`. Copying a path clones references to shared subtrees; retiring the old root drops its references only after an EBR grace period. **Do not recursively retire the old tree as though it owns every descendant exclusively.**\n\nUse acquire root loads, acquire-release successful CAS, and acquire on CAS failure if consuming the returned root. Retire only the displaced root after a successful CAS. Use the same acquire/release publication pattern for version links. Keep unsafe pointer dereferences behind small guard-bound APIs. The algorithm makes lock-free progress at the root CAS; that claim does not extend to the allocator or destructor execution.\n\n## 2. MVCC: certify in timestamp order, publish only an installed prefix\n\nKeep a descending version chain per row. Each version contains a commit timestamp, an immutable value or tombstone, and an atomic `next` link that GC may cut. Maintain a global `visible_ts` that means **every accepted commit through this timestamp has been fully installed**.\n\n1. **Begin.** Register the transaction’s snapshot and acquire-load `visible_ts` as `start_ts`. A read returns the newest version with `commit_ts <= start_ts`, or absence if that version is a tombstone or there is no qualifying version. Reads consult the transaction’s buffered writes first.\n2. **Prepare.** Coalesce the write set, resolve stable row identities, and reserve version nodes and installation capacity before acceptance. A speculative ART insertion creates an empty row, not a visible record. Track observed point rows and predicate shards as described below.\n3. **Certify.** A batched certifier validates against the latest **accepted** timestamps, including commits not yet installed. On success, it assigns a timestamp and advances the certification metadata before validating the next transaction. Accepted commits are irrevocable; after this point, installation must not fail or depend on the client remaining connected.\n4. **Install.** Route writes to shard owners in accepted order. Each owner installs versions in increasing timestamp order for each row, publishing each at the head. Owners can install different shards in parallel. A batch is complete only after all participating owners acknowledge installation.\n5. **Publish.** Advance `visible_ts` with a release-or-stronger store only over a contiguous completed prefix, acquiring the installation acknowledgments first. Acknowledge commit to the client after its timestamp is visible. A reader therefore sees either all or none of a multi-shard commit.\n\nFor **serializable** transactions, not just snapshot isolation, use the following validation:\n\n| Access | Reject at certification if… |\n|---|---|\n| Point read that resolved to a stable row, including a tombstoned row | The row’s last accepted write is newer than `start_ts`. |\n| Point read that found no physical row | The containing shard’s last accepted logical write is newer than `start_ts`. |\n| Range or predicate read | Any shard covered by the predicate has an accepted logical write newer than `start_ts`. Include empty portions of the range. |\n| Write | The row’s last accepted write is newer than `start_ts`, for first-committer-wins semantics. |\n\nThe shard checks are conservative: they can abort on unrelated writes, but they catch phantoms without predicate locks or an interval index. They compare against `start_ts`, **not** against a generation sampled when the scan happened; a write accepted after the snapshot but before the scan was invisible to that scan and must still participate in validation. Read-only transactions need no certification: they serialize at their published snapshot. If range conflicts dominate, refine the predicate granularity before changing the commit protocol.\n\n## 3. Reclamation: snapshots decide what may be removed; EBR decides when it may be freed\n\nThese are two different lifetimes. Keep transactions registered for their logical snapshot lifetime, but keep EBR pins short: one lookup or a bounded scan chunk, never across `.await`, client work, or commit-queue waits. Resume a chunked scan strictly after its last visited key and use the same `start_ts`. Values that escape the guard must be copied or separately owned.\n\nFor a concrete initial GC protocol, use registered transaction slots with states `Inactive`, `Starting`, and `Active(ts)`:\n\n- At begin, store `Starting`, load `visible_ts`, then store `Active(ts)`.\n- GC reads `visible_ts` **before** scanning the slots. Its floor is the minimum of that captured watermark and all active timestamps. If it observes `Starting`, skip the pass or retry.\n- Initially use `SeqCst` for this registration handshake and watermark operations. If GC misses a newly starting slot, that transaction’s watermark load follows GC’s captured watermark in the sequentially consistent order, so the new snapshot cannot be older than the floor. Keep the slot active until the transaction’s last snapshot access.\n\nFor each row, retain all versions newer than the floor and the **first version at or below it**, if one exists. That version is the base a reader at the floor may need, even if it is a tombstone. Give the shard owner responsibility for pruning: atomically cut the base’s `next` link, then EBR-retire the detached suffix. Budget reclamation work so a large grace-period backlog does not turn into a foreground latency spike.\n\n**Do not physically remove tombstoned leaves in the first implementation.** A snapshot floor alone does not prove that a prepared writer, installer, or certifier has stopped using the row identity. Track empty rows and tombstoned-key growth explicitly. If key churn makes retention unbounded, add a coordinated row-retirement protocol or rebuild shards at a quiescent maintenance point before claiming steady-state memory bounds.\n\n## 4. Make 5M ops/sec a measured acceptance criterion\n\nAt 5M operations/sec on 64 cores, the nominal budget is **12.8 μs of core time per operation**. If every operation is a separately certified write transaction, a single certifier has only **200 ns per transaction** at full utilization, before allowing any headroom. Batching amortizes queueing, acknowledgments, and watermark publication; it does not eliminate per-row validation. Report **row ops/sec and committed transactions/sec separately**, counting retries and aborts separately from successful work.\n\nStart with NUMA-local shard owners and allocators, batched submissions, and bounded installation queues. Benchmark point reads, existing-key updates, new-key inserts under skew, multi-shard commits, and range scans under writes. Track root CAS retries, bytes copied per key insertion, certifier service time, accepted-to-visible lag, validation aborts, version-chain depth, and retained bytes under both a stalled snapshot and a stalled EBR pin.\n\nBefore tuning, model-check reduced versions of the key races with Loom: competing splits, retirement while pinned, snapshot registration racing GC, and out-of-order installation acknowledgments. Then check transaction histories against a serial reference, especially write skew, empty-range phantoms, and multi-shard visibility. The first scaling decision should come from those measurements: root-CAS contention calls for a different ART publication strategy; certifier saturation calls for a different commit design. Neither is fixed by tuning EBR."
+          }
+        ]
+      }
+    ]
+  }
+}

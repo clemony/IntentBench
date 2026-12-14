@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-00866",
+      "started_order": 12117,
+      "ended_order": 12272
+    }
+  ],
+  "response": {
+    "id": "release-receipt-00866",
+    "model": "gpt-5.6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 4244,
+      "output_tokens_details": {
+        "reasoning_tokens": 2479
+      },
+      "total_tokens": 4322
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef _sublinear_distance_attention_fwd(\n    Q, K, V, O,\n    stride_qb, stride_qh, stride_qm, stride_qd,\n    stride_kb, stride_kh, stride_kn, stride_kd,\n    stride_vb, stride_vh, stride_vn, stride_vd,\n    stride_ob, stride_oh, stride_om, stride_od,\n    H, Q_LEN, KV_LEN,\n    scale, alpha,\n    BLOCK_M: tl.constexpr,\n    BLOCK_N: tl.constexpr,\n    BLOCK_D: tl.constexpr,\n):\n    \"\"\"\n    Q: [B, H, Q_LEN, D]\n    K: [B, H, KV_LEN, D]\n    V: [B, H, KV_LEN, D]\n    O: [B, H, Q_LEN, D]\n\n    Computes:\n        softmax_j(Q_i @ K_j^T * scale\n                  - alpha * sqrt(abs(i - j))) @ V_j\n\n    This is non-causal: every query attends to every valid key.\n    \"\"\"\n\n    # One program handles one [BLOCK_M, D] query tile for one batch/head.\n    pid_m = tl.program_id(axis=0)\n    pid_bh = tl.program_id(axis=1)\n\n    b = pid_bh // H\n    h = pid_bh - b * H\n\n    offs_m = pid_m * BLOCK_M + tl.arange(0, BLOCK_M)\n    offs_d = tl.arange(0, BLOCK_D)\n\n    q_mask = (offs_m < Q_LEN)[:, None]\n    d_mask = (offs_d < BLOCK_D)[None, :]  # always true; retained for clarity\n\n    q_ptrs = (\n        Q\n        + b * stride_qb\n        + h * stride_qh\n        + offs_m[:, None] * stride_qm\n        + offs_d[None, :] * stride_qd\n    )\n\n    q = tl.load(q_ptrs, mask=q_mask & d_mask, other=0.0)\n    q = q.to(tl.float32)\n\n    # Online softmax state.\n    m_i = tl.full([BLOCK_M], -float(\"inf\"), dtype=tl.float32)\n    l_i = tl.zeros([BLOCK_M], dtype=tl.float32)\n    acc = tl.zeros([BLOCK_M, BLOCK_D], dtype=tl.float32)\n\n    # Iterate over key/value tiles.\n    for start_n in tl.range(0, KV_LEN, BLOCK_N):\n        offs_n = start_n + tl.arange(0, BLOCK_N)\n\n        k_ptrs = (\n            K\n            + b * stride_kb\n            + h * stride_kh\n            + offs_n[:, None] * stride_kn\n            + offs_d[None, :] * stride_kd\n        )\n        v_ptrs = (\n            V\n            + b * stride_vb\n            + h * stride_vh\n            + offs_n[:, None] * stride_vn\n            + offs_d[None, :] * stride_vd\n        )\n\n        kv_mask = (offs_n < KV_LEN)[:, None] & d_mask\n\n        k = tl.load(k_ptrs, mask=kv_mask, other=0.0)\n        v = tl.load(v_ptrs, mask=kv_mask, other=0.0)\n\n        k = k.to(tl.float32)\n        v = v.to(tl.float32)\n\n        # [BLOCK_M, BLOCK_N]\n        qk = tl.dot(q, tl.trans(k), out_dtype=tl.float32)\n        qk = qk * scale\n\n        # Sublinear distance decay:\n        #     alpha * |i - j|^0.5\n        qi = offs_m[:, None].to(tl.float32)\n        kj = offs_n[None, :].to(tl.float32)\n        distance = tl.sqrt(tl.abs(qi - kj))\n\n        logits = qk - alpha * distance\n\n        valid = (\n            (offs_m[:, None] < Q_LEN)\n            & (offs_n[None, :] < KV_LEN)\n        )\n        logits = tl.where(valid, logits, -float(\"inf\"))\n\n        # Online row-wise maximum.\n        m_ij = tl.max(logits, axis=1)\n\n        # Avoid -inf/-inf for completely invalid query rows.\n        row_valid = offs_m < Q_LEN\n        m_ij = tl.where(row_valid, m_ij, 0.0)\n\n        m_new = tl.maximum(m_i, m_ij)\n\n        exp_old = tl.exp(m_i - m_new)\n        p = tl.exp(logits - m_new[:, None])\n        p = tl.where(valid, p, 0.0)\n\n        l_new = exp_old * l_i + tl.sum(p, axis=1)\n\n        acc = acc * exp_old[:, None]\n        acc += tl.dot(p, v, out_dtype=tl.float32)\n\n        m_i = m_new\n        l_i = l_new\n\n    # Normalize the accumulated value.\n    denom = tl.where(l_i > 0.0, l_i, 1.0)\n    out = acc / denom[:, None]\n    out = tl.where(row_valid[:, None], out, 0.0)\n\n    o_ptrs = (\n        O\n        + b * stride_ob\n        + h * stride_oh\n        + offs_m[:, None] * stride_om\n        + offs_d[None, :] * stride_od\n    )\n    tl.store(o_ptrs, out, mask=q_mask & d_mask)\n\n\ndef sublinear_distance_attention(\n    q: torch.Tensor,\n    k: torch.Tensor,\n    v: torch.Tensor,\n    scale: float,\n    alpha: float,\n    block_m: int = 64,\n    block_n: int = 64,\n):\n    \"\"\"\n    q: [B, H, Q_LEN, D]\n    k: [B, H, KV_LEN, D]\n    v: [B, H, KV_LEN, D]\n\n    Returns:\n        out: [B, H, Q_LEN, D]\n    \"\"\"\n    assert q.is_cuda and k.is_cuda and v.is_cuda\n    assert q.ndim == k.ndim == v.ndim == 4\n    assert q.shape[0] == k.shape[0] == v.shape[0]\n    assert q.shape[1] == k.shape[1] == v.shape[1]\n    assert q.shape[3] == k.shape[3] == v.shape[3]\n    assert q.dtype in (torch.float16, torch.bfloat16, torch.float32)\n    assert k.dtype == q.dtype and v.dtype == q.dtype\n\n    B, H, Q_LEN, D = q.shape\n    KV_LEN = k.shape[2]\n\n    # Triton arange sizes should be powers of two.\n    block_d = triton.next_power_of_2(D)\n\n    out = torch.empty_like(q)\n\n    grid = (\n        triton.cdiv(Q_LEN, block_m),\n        B * H,\n    )\n\n    _sublinear_distance_attention_fwd[grid](\n        q, k, v, out,\n        q.stride(0), q.stride(1), q.stride(2), q.stride(3),\n        k.stride(0), k.stride(1), k.stride(2), k.stride(3),\n        v.stride(0), v.stride(1), v.stride(2), v.stride(3),\n        out.stride(0), out.stride(1), out.stride(2), out.stride(3),\n        H, Q_LEN, KV_LEN,\n        scale, alpha,\n        BLOCK_M=block_m,\n        BLOCK_N=block_n,\n        BLOCK_D=block_d,\n        num_warps=4,\n        num_stages=2,\n    )\n\n    return out\n```\n\nThe online state is maintained per query row:\n\n```text\nm_i = running row maximum\nl_i = running softmax denominator\nacc = running weighted value sum\n```\n\nThe distance penalty is applied before the online max/exp update, and no causal mask is used. The position indices are the local query/key indices `i` and `j` within their respective sequence tensors."
+          }
+        ]
+      }
+    ]
+  }
+}

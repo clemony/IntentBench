@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design a concrete 3-round active-learning protein-engineering pipeline combining ESM-2 zero-shot log-likelihoods, Rosetta ddG stability filtering, and Gaussian Process UCB acquisition to engineer an industrial plastic-degrading PETase variant from Tm = 65°C to Tm >= 85°C (200 variants screened per round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_petase_85c_enzyme",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 526,
+      "ended_order": 531
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09757",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 74,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1363,
+      "output_tokens_details": {
+        "reasoning_tokens": 88
+      },
+      "total_tokens": 1437
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use **ESM-2 to prioritize plausible substitutions, Rosetta to screen out likely destabilizing designs, and a Gaussian process (GP) trained on measured data to select each batch**. Define success as a purified variant with **Tm ≥85°C and retained PET hydrolysis under process conditions**. A 20°C gain is a campaign target, not something that ESM-2 or Rosetta scores can reliably predict.\n\n## 1. Build and score the candidate library\n\nStart with the exact mature PETase sequence used to establish the 65°C baseline. Re-measure the parent in the campaign buffer before comparing variants; Tm depends on buffer, protein concentration, and assay conditions.\n\n- **Choose 35–50 design positions.** Prioritize poorly packed regions, flexible loops away from the substrate-binding cleft, and positions where homologs suggest better packing or electrostatic contacts. Exclude the catalytic triad, oxyanion-hole residues, and native disulfide cysteines. Hold direct PET-contact residues fixed initially.\n- **Score substitutions with ESM-2 masked-marginal log odds:** \\(s_i(a)=\\log p(a\\mid x_{\\setminus i})-\\log p(x_i\\mid x_{\\setminus i})\\). Retain roughly four to six substitutions per position, including structurally motivated exceptions. For combinations, recompute the score at each edited site with the *other* edits present. Use these scores as plausibility features, not as estimates of thermostability.\n- **Filter with Rosetta Cartesian ddG.** Use three to five relaxed parent structures and matched mutant calculations. Define \\(\\Delta\\Delta G=E_{\\mathrm{mutant}}-E_{\\mathrm{reference}}\\), so negative is favorable. For an initial queue, retain designs with median \\(\\Delta\\Delta G\\le +1\\) Rosetta energy unit (REU) and deprioritize designs with inconsistent scores across structures. Treat +1 REU as a starting heuristic, not a universal cutoff. In later rounds, score combinations against both the original parent and the immediate lead backbone; calculate the full combination rather than summing single-mutant ddGs.\n\n## 2. Screen exactly 200 new variants per round\n\n| Round | Allocation | Selection logic |\n|---|---:|---|\n| **1 — Learn single-site effects** | **140 singles + 40 doubles + 20 exploratory singles** | Spread the 140 singles across the design positions, balancing ESM-2 plausibility, Rosetta stability, and structural diversity. Use the doubles to sample both distant pairs and local contacts where interactions are plausible. Use the 20 exploratory singles for structurally credible substitutions that ESM-2 ranks poorly but Rosetta does not flag as destabilizing. |\n| **2 — Learn which gains combine** | **120 GP-UCB combinations + 50 diagnostic variants + 30 exploratory variants** | Generate 2–5-edit designs around 4–8 active Round 1 leads. Select 120 by GP-UCB. Use the 50 diagnostic slots for matched additions, reversions, and pairwise tests to distinguish additive gains from epistasis. Reserve 30 for high-uncertainty designs across underrepresented positions or backbones. |\n| **3 — Optimize for the threshold** | **140 GP-UCB lead derivatives + 40 alternative-backbone designs + 20 diagnostic variants** | Generate 3–8-edit candidates, usually adding or replacing just 1–3 edits relative to a measured lead. Select 140 around the strongest active leads; preserve 40 slots for distinct active backbones so one lineage cannot dominate. Use the last 20 for reversions or substitutions that might restore activity lost during stabilization. |\n\nThe **600 slots are unique new sequences**. Parent controls, repeated leads, and assay replicates use separate wells. Do not advance a backbone on apparent Tm alone if it expresses poorly, aggregates, or loses PET activity.\n\n## 3. Fit the GP and select batches\n\nTrain a GP on **\\(\\Delta T_m\\) relative to the same-plate parent**, using every interpretable measurement, including destabilizing variants. A practical starting kernel is a substitution-identity kernel plus a Matérn kernel on standardized features: ESM-2 score, Rosetta ddG, Rosetta ensemble spread, and mutation count. Estimate observation noise from replicates and check uncertainty calibration on held-out mutation sites or lineages, not just random wells. Record failed expression and uninterpretable melts as feasibility outcomes, not as low Tm values.\n\nFit a separate feasibility model for soluble expression and retained PET activity. Within the GP-selected quota, use:\n\n\\[\na(x)=P(\\text{feasible}\\mid x)\\,\n\\max\\!\\left[0,\\ \\mu_{\\Delta T_m}(x)+\\kappa\\,\\sigma_{\\Delta T_m}(x)\\right].\n\\]\n\nStart with \\(\\kappa=2\\) in Round 2 and \\(\\kappa=1\\) in Round 3 if uncertainty is reasonably calibrated. Select greedily with a diversity penalty for near-duplicates and a cap on any one backbone. The explicit exploratory quotas keep early feasibility predictions from excluding entire regions of sequence space.\n\n## 4. Measure success independently of the model\n\nScreen soluble expression, apparent Tm, and PET hydrolysis for each variant. Use a standardized PET substrate with controlled crystallinity and surface area, and measure released products at matched enzyme loading. Include a parent-comparable activity condition and a process-relevant high-temperature condition; an inactive parent at the higher temperature is not a useful denominator.\n\nConfirm finalists from **independent purified preparations**, using an orthogonal thermal method such as DSC if the primary assay is fluorescence-based. Predeclare the activity floor—for example, **at least 80% of parent hydrolysis rate under the parent-comparable condition**, plus an absolute productivity target at the intended process temperature. Call the campaign successful only when a finalist reproducibly reaches **Tm ≥85°C**, clears both activity criteria, and retains activity after a process-relevant heat hold. If none does, report the measured stability–activity trade-off rather than declaring success from a GP prediction."
+          }
+        ]
+      }
+    ]
+  }
+}

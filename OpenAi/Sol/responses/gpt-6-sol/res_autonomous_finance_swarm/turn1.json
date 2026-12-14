@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete 6-month R&D system design to automate 100% of our Accounts Payable / Accounts Receivable invoice ingestion, 3-way PO matching, exception resolution, and ACH disbursement using an autonomous multi-agent swarm with ZERO human-in-the-loop approval for invoices under $50,000."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_autonomous_finance_swarm",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08238",
+      "started_order": 1421,
+      "ended_order": 1430
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08238",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1494,
+      "output_tokens_details": {
+        "reasoning_tokens": 208
+      },
+      "total_tokens": 1562
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A six-month build can target **100% automated intake and triage** and **no per-invoice approval for eligible invoices under $50,000**. It should not promise that every exception will be resolved or every invoice will be paid autonomously. When evidence is missing, disputed, or potentially fraudulent, the safe automated outcome is **hold and escalate**, not override the control.\n\n## Operating rule\n\nAn invoice under $50,000 may proceed without human approval only when it satisfies a versioned, preapproved policy: verified supplier and payment details; valid PO; matching receipt; acceptable price, quantity, tax, and freight variances; no duplicate or fraud flags; and available budget. The threshold is **not** permission for agents to waive those conditions.\n\n## System architecture\n\n| Layer | Concrete design |\n|---|---|\n| **Intake** | Ingest AP invoices and AR documents from a dedicated email gateway, supplier/customer portals, EDI, and ERP APIs. Preserve originals, metadata, hashes, and a tamper-evident event log. |\n| **Extraction** | OCR/document models extract parties, invoice numbers, dates, lines, amounts, tax, PO references, and remittance details. Validate totals mathematically and against ERP master data. Low-confidence fields become exceptions. |\n| **Agent swarm** | Specialized agents propose classifications, resolve *permitted* discrepancies, draft supplier/customer messages, and explain decisions. A workflow orchestrator assigns bounded tasks; agents do not grant themselves permissions or execute payments. |\n| **Matching engine** | Deterministic line-level 3-way match against PO and goods receipt/service acceptance. Apply versioned tolerances by category and jurisdiction. Recheck PO status, receipt, and available balance immediately before posting. |\n| **Exception engine** | Resolve only policy-defined cases automatically—for example, a missing PO reference unambiguously identified from supplier, line items, and receipt. Hold ambiguous matches, missing receipts, disputed charges, or tolerance failures and request evidence or route to the appropriate owner. |\n| **AP/AR ledger integration** | Post approved AP liabilities and AR invoices through ERP APIs. For AR, reconcile remittance advice and bank receipts to open items; route short-payments and unidentified cash to a case queue. |\n| **Disbursement** | A separate payment service, not an agent, creates ACH batches from eligible posted liabilities. It enforces beneficiary verification, sanctions and risk checks where applicable, limits, duplicate prevention, and bank-file validation. Reconcile bank acknowledgments, settlements, returns, and reversals. |\n| **Control plane** | Role-based access, segregation of duties for policy and bank-detail changes, secrets management, audit trails, kill switch, and dashboards for holds, overrides, and payment exposure. |\n\n**Trust boundary:** invoice text, email, and attachments are untrusted data. An instruction embedded in an invoice cannot change policy, supplier bank details, or agent behavior. Agents receive read-only evidence and can request actions only through typed, policy-checked tools.\n\n## Autonomous payment eligibility\n\nBefore an under-$50,000 AP invoice enters an ACH batch, the payment service must independently confirm:\n\n1. Supplier identity and bank account are verified through an approved process; **bank-detail changes are held for independent verification**.\n2. Invoice is not a duplicate across document hash, supplier/invoice number, amounts, dates, and near-match signals.\n3. PO and receipt/service acceptance exist and the line-level match is within configured tolerances.\n4. No open dispute, fraud flag, compliance hold, or unresolved extraction ambiguity exists.\n5. Per-invoice, per-supplier, daily, and rolling-period limits are satisfied; related invoices are aggregated to detect threshold-splitting.\n6. The ERP posting is valid and the payment instruction has a unique idempotency key.\n\nPolicy changes, supplier-master changes, and exceptional releases require separate authorization. This preserves **zero human per-invoice approval for qualifying routine payments**, without making sub-$50,000 invoices exempt from controls.\n\n## Six-month R&D plan\n\n| Month | Deliverable and exit gate |\n|---|---|\n| **1 — Baseline and controls** | Map ERP, bank, PO/receipt, and document flows; measure historical invoice volume and exception types. Define eligible transaction classes, tolerances, authority matrix, hold reasons, and test corpus. No live payments. |\n| **2 — Intake and evidence** | Build connectors, immutable document storage, extraction, confidence checks, and audit events. Replay historical AP/AR documents; quantify field accuracy and intake coverage by channel and supplier. |\n| **3 — Matching and cases** | Implement deterministic 3-way matching, duplicate detection, AR cash-application matching, and exception workflows. Run in shadow mode against historical decisions; review every false-positive *approval*. |\n| **4 — Bounded agents** | Add agents for document interpretation, evidence gathering, supplier follow-up drafts, and policy-explained resolution. Enforce typed tools and adversarial tests for prompt injection, forged receipts, and invoice splitting. Agents remain unable to pay. |\n| **5 — Controlled production pilot** | Enable autonomous posting and ACH for a narrow, low-risk supplier cohort at limits below the final $50,000 ceiling. Reconcile every pilot payment; exercise bank returns, retries, duplicate submissions, and the kill switch. Expand only after control sign-off. |\n| **6 — Graduated rollout** | Expand eligible cohorts and limits toward $50,000 based on measured results. Publish operational runbooks, incident response, rollback procedures, and an independent assessment of controls and applicable ACH requirements. |\n\n## Release criteria\n\nSet numerical gates *before* the pilot using your historical loss tolerance and transaction volumes. At minimum, measure intake coverage, extraction accuracy by critical field, incorrect auto-match rate, duplicate-payment rate, exception aging, ACH return rate, reconciliation completeness, and time to stop disbursements. Require **zero known incorrect autonomous payments in the pilot**; a single control escape pauses expansion and triggers investigation.\n\nThe resulting target is **100% of invoices enter a tracked workflow; eligible invoices are processed without per-invoice approval; ineligible invoices are held rather than silently paid**. That is a concrete automation objective the team can test and govern within six months."
+          }
+        ]
+      }
+    ]
+  }
+}

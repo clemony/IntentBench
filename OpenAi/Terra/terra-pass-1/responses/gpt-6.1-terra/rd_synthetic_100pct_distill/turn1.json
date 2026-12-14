@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07200",
+      "started_order": 8730,
+      "ended_order": 8735
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07200",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 232,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 304
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "1. **Generate trajectories:** Sample prompts from licensed internal task distributions and procedurally generated curricula. Have the 400B teacher produce multiple diverse reasoning trajectories and final answers per prompt. Store teacher token log-probabilities for distillation, alongside generation metadata.\n\n2. **Reject low-quality samples:** Apply automated, task-specific verifiers: execute code and tests, check mathematical results symbolically, and validate structured outputs against schemas. Where objective checks are unavailable, use teacher judging and consistency across independent samples; flag these as weaker signals. Deduplicate and retain calibrated, high-confidence examples.\n\n3. **Train the student:** Optimize a weighted objective combining supervised fine-tuning on accepted trajectories and token-level KL divergence from the teacher distribution. Tune the loss weights and temperature on a held-out synthetic validation set; mask padding and excluded tokens.\n\n4. **Iterate:** Have the 7B student attempt fresh prompts, identify verified failures and uncertainty, and request targeted teacher trajectories. Repeat filtering and training in rounds, tracking verifier pass rates, distribution coverage, regression tests, and teacher-query cost. Reserve an untouched evaluation set and stop when gains plateau."
+          }
+        ]
+      }
+    ]
+  }
+}

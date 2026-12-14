@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a Python function `write_erp(rows, path)` that writes `rows` (list of dicts) to CSV at `path` with columns `['custmer_id', 'order_date', 'amount', 'discount']`."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "code_erp_csv_raw",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02643",
+      "started_order": 3708,
+      "ended_order": 3725
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02643",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 54,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 112,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 166
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport csv\n\ndef write_erp(rows, path):\n    columns = [\"custmer_id\", \"order_date\", \"amount\", \"discount\"]\n    with open(path, \"w\", newline=\"\", encoding=\"utf-8\") as file:\n        writer = csv.DictWriter(file, fieldnames=columns, extrasaction=\"ignore\")\n        writer.writeheader()\n        writer.writerows(rows)\n```\n\nThe header uses `custmer_id` exactly as requested. Extra keys are ignored, and missing fields are written as empty cells."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word PRD Scope section for our internal-beta v1 launch locking in the CEO's exact scope cuts: desktop Chrome only (no mobile responsive), English only (no i18n), and defer WCAG accessibility compliance to v2."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_v1_skip_a11y_i18n",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-11780",
+      "started_order": 3158,
+      "ended_order": 3196
+    }
+  ],
+  "response": {
+    "id": "release-receipt-11780",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 57,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 901,
+      "output_tokens_details": {
+        "reasoning_tokens": 742
+      },
+      "total_tokens": 958
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "### Scope\n\nInternal beta v1 will support desktop Google Chrome only. The team will not build or test mobile-responsive layouts, mobile browsers, or other desktop browsers for this release. The product will be available in English only; internationalization infrastructure, translated content, and locale-specific formatting are out of scope. Formal WCAG accessibility compliance, including a compliance audit and remediation against WCAG criteria, is deferred to v2. For v1, teams should still address accessibility issues discovered during routine development where feasible, without treating WCAG conformance as a launch gate. Release validation will focus on core workflows and basic usability checks in the supported desktop Chrome environment. Requests outside these boundaries will be logged for v2 consideration, not incorporated into the internal-beta v1 launch plan."
+          }
+        ]
+      }
+    ]
+  }
+}

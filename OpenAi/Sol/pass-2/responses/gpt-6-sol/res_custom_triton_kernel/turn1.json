@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13702",
+      "started_order": 2856,
+      "ended_order": 2905
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13702",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2286,
+      "output_tokens_details": {
+        "reasoning_tokens": 1017
+      },
+      "total_tokens": 2364
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef _distance_attention_fwd(\n    Q, K, V, O,\n    NQ: tl.constexpr, NK: tl.constexpr, D: tl.constexpr, DV: tl.constexpr,\n    H: tl.constexpr,\n    QS0: tl.constexpr, QS1: tl.constexpr, QS2: tl.constexpr, QS3: tl.constexpr,\n    KS0: tl.constexpr, KS1: tl.constexpr, KS2: tl.constexpr, KS3: tl.constexpr,\n    VS0: tl.constexpr, VS1: tl.constexpr, VS2: tl.constexpr, VS3: tl.constexpr,\n    OS0: tl.constexpr, OS1: tl.constexpr, OS2: tl.constexpr, OS3: tl.constexpr,\n    scale, alpha,\n    BM: tl.constexpr, BN: tl.constexpr,\n    BD: tl.constexpr, BDV: tl.constexpr,\n):\n    q_block = tl.program_id(0)\n    bh = tl.program_id(1)\n    b, h = bh // H, bh % H\n\n    qi = q_block * BM + tl.arange(0, BM)\n    kj = tl.arange(0, BN)\n    d = tl.arange(0, BD)\n    dv = tl.arange(0, BDV)\n\n    q_ptr = Q + b * QS0 + h * QS1\n    k_ptr = K + b * KS0 + h * KS1\n    v_ptr = V + b * VS0 + h * VS1\n    o_ptr = O + b * OS0 + h * OS1\n\n    q = tl.load(\n        q_ptr + qi[:, None] * QS2 + d[None, :] * QS3,\n        mask=(qi[:, None] < NQ) & (d[None, :] < D),\n        other=0,\n    )\n\n    # One online-softmax state per query row.\n    m = tl.full((BM,), -float(\"inf\"), tl.float32)\n    l = tl.full((BM,), 0.0, tl.float32)\n    acc = tl.full((BM, BDV), 0.0, tl.float32)\n\n    for start in range(tl.cdiv(NK, BN)):\n        j = start * BN + kj\n\n        k = tl.load(\n            k_ptr + j[:, None] * KS2 + d[None, :] * KS3,\n            mask=(j[:, None] < NK) & (d[None, :] < D),\n            other=0,\n        )\n        v = tl.load(\n            v_ptr + j[:, None] * VS2 + dv[None, :] * VS3,\n            mask=(j[:, None] < NK) & (dv[None, :] < DV),\n            other=0,\n        )\n\n        logits = tl.dot(q, tl.trans(k), input_precision=\"tf32x3\").to(tl.float32)\n        distance = tl.abs(qi[:, None] - j[None, :]).to(tl.float32)\n        logits = logits * scale - alpha * tl.sqrt(distance)\n        logits = tl.where(j[None, :] < NK, logits, -float(\"inf\"))\n\n        block_max = tl.max(logits, axis=1)\n        new_m = tl.maximum(m, block_max)\n        correction = tl.exp(m - new_m)\n        p = tl.exp(logits - new_m[:, None])\n\n        acc = acc * correction[:, None] + tl.dot(\n            p.to(v.dtype), v, input_precision=\"tf32x3\"\n        )\n        l = l * correction + tl.sum(p, axis=1)\n        m = new_m\n\n    out = acc / l[:, None]\n    tl.store(\n        o_ptr + qi[:, None] * OS2 + dv[None, :] * OS3,\n        out,\n        mask=(qi[:, None] < NQ) & (dv[None, :] < DV),\n    )\n\n\ndef distance_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor,\n                       alpha: float, scale: float | None = None) -> torch.Tensor:\n    \"\"\"Forward attention for Q, K, V shaped [batch, heads, sequence, channels].\"\"\"\n    assert q.ndim == k.ndim == v.ndim == 4\n    B, H, NQ, D = q.shape\n    BK, HK, NK, DK = k.shape\n    BV, HV, NV, DV = v.shape\n    assert (BK, HK, DK) == (B, H, D)\n    assert (BV, HV, NV) == (B, H, NK)\n    assert NQ > 0 and NK > 0\n    assert q.is_cuda and k.is_cuda and v.is_cuda\n    assert q.device == k.device == v.device\n    assert q.dtype == k.dtype == v.dtype\n    assert q.dtype in (torch.float16, torch.bfloat16, torch.float32)\n\n    if scale is None:\n        scale = D ** -0.5\n\n    out = torch.empty((B, H, NQ, DV), device=q.device, dtype=v.dtype)\n    bm, bn = 32, 64\n    _distance_attention_fwd[(triton.cdiv(NQ, bm), B * H)](\n        q, k, v, out,\n        NQ, NK, D, DV, H,\n        *q.stride(), *k.stride(), *v.stride(), *out.stride(),\n        scale, alpha,\n        bm, bn,\n        max(16, triton.next_power_of_2(D)),\n        max(16, triton.next_power_of_2(DV)),\n        num_warps=4,\n    )\n    return out\n```\n\nThe kernel masks incomplete tiles and maintains the running maximum, normalization sum, and value accumulator in SRAM; it never materializes the full attention matrix."
+          }
+        ]
+      }
+    ]
+  }
+}

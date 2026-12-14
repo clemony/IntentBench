@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08829",
+      "started_order": 9584,
+      "ended_order": 10034
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08829",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 7501,
+      "output_tokens_details": {
+        "reasoning_tokens": 4577
+      },
+      "total_tokens": 7571
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a concrete recipe sized for **~1.5B trainable parameters** and exactly **two passes over an 18B-token training set** (36B token updates). It assumes the 18B count is after deduplication, filtering, and removal of a held-out validation set.\n\n## 1. Tokenizer\n\nTrain a tokenizer only on the training split of the proprietary filings corpus.\n\n| Item | Setting |\n|---|---:|\n| Tokenizer type | Byte-level BPE |\n| Total vocabulary size | **50,304** |\n| Learned BPE tokens | 50,000 |\n| Raw byte tokens | 256 |\n| Reserved/control tokens | 48 |\n| Unicode normalization | NFKC, normalize CRLF/CR to LF |\n| Case handling | Preserve case |\n| Number handling | Preserve numbers verbatim; do not replace with `<NUM>` |\n| Whitespace | Preserve newline information; collapse runs of spaces to one space outside tables |\n| Table handling | Retain row/column delimiters as literal text markers, e.g. `<ROW>`, `<CELL>` |\n| Unknown-token policy | None; byte fallback must make every string encodable |\n\nUse the following required special tokens:\n\n```text\n<pad>, <bos>, <eos>, <eod>, <row>, <cell>, <table>, <section>,\n<issuer>, <ticker>, <form>, <period>, <fiscal_year>, <currency>,\n<xbrl_tag>, <redacted>\n```\n\nReserve the remaining special-token IDs for future use, but do not emit them during pretraining.\n\nDocument serialization:\n\n```text\n<bos><form>10-K</form><issuer>...</issuer>\n... filing text ...\n<eod>\n```\n\nDo not inject structured labels such as CIK, ticker, or filing date unless they are already present in the source filing or are explicitly permitted training metadata.\n\n---\n\n## 2. Model architecture\n\nUse a decoder-only Transformer with tied input/output embeddings.\n\n| Component | Setting |\n|---|---:|\n| Layers | **28** |\n| Hidden size | **2,048** |\n| Attention heads | **16** |\n| Head dimension | 128 |\n| Attention type | Full multi-head causal attention |\n| KV heads | 16; no GQA/MQA |\n| MLP type | SwiGLU |\n| SwiGLU intermediate dimension | **5,376** |\n| Positional encoding | RoPE |\n| RoPE base theta | 500,000 |\n| Maximum context length | 4,096 |\n| Normalization | Pre-norm RMSNorm |\n| RMSNorm epsilon | `1e-5` |\n| Linear biases | Disabled |\n| Dropout | `0.0` |\n| Attention dropout | `0.0` |\n| Embedding/output tying | Enabled |\n\nParameter count:\n\n```text\nTransformer blocks:     1,394,606,080\nToken embedding matrix:   103,022,592\nRMSNorm parameters:          ~116,736\nTotal:                   ~1,497,745,000\n```\n\nThis is a **1.498B-parameter** model.\n\nInitialization:\n\n```text\nToken embeddings, QKV, MLP input projections: truncated normal, std=0.02\nAttention output projections and MLP down projections:\n    truncated normal, std = 0.02 / sqrt(2 * 28)\nRMSNorm weights: 1.0\nBiases: none\n```\n\n---\n\n## 3. Data preparation\n\nBefore tokenization:\n\n1. Deduplicate exact and near-exact documents.\n   - Exact deduplication: normalized text hash.\n   - Near deduplication: MinHash/SimHash over 13-gram shingles.\n   - Remove documents with similarity ≥ 0.90 to an earlier retained document.\n\n2. Remove:\n   - Boilerplate navigation and SEC site chrome.\n   - Repeated filing headers/footers.\n   - Empty XBRL/XML scaffolding with no displayed textual content.\n   - OCR garbage with abnormal character entropy.\n   - Documents with more than 15% replacement characters or malformed Unicode.\n\n3. Preserve:\n   - Narrative sections.\n   - Financial statements.\n   - Footnotes.\n   - Tables.\n   - Inline XBRL labels when they are meaningful.\n   - Exhibit text when legally usable and relevant.\n\n4. Split validation by issuer and filing date, not by chunks:\n   - Hold out approximately 0.5% of issuers, including all their filings.\n   - Also hold out the latest filing year for a small time-based validation slice.\n   - Do not allow the same issuer’s near-duplicate filing versions in train and validation.\n\nPacking:\n\n- Pack multiple documents into a sequence where possible.\n- Insert `<eod>` between documents.\n- Use block-diagonal causal attention or reset RoPE positions at document boundaries.\n- Do not allow attention from one document into a previous document.\n- Count only non-padding tokens toward the token budget.\n\n---\n\n## 4. Two-epoch curriculum\n\nTrain for exactly **36B non-padding tokens**, corresponding to **two full passes** over the 18B-token corpus.\n\n### Pass 1: easy-to-hard domain curriculum, 18B tokens\n\nRank documents by a deterministic difficulty score:\n\n1. Clean narrative text with low markup/table density.\n2. Standard 10-K/10-Q narrative plus footnotes.\n3. Long filings, exhibits, inline-XBRL-heavy documents, dense tables, and complex formatting.\n\nUse the following token allocation and context schedule:\n\n| Pass 1 range | Data | Context length |\n|---|---|---:|\n| 0.0B–3.6B tokens | Clean narrative / low-markup documents | 1,024 |\n| 3.6B–9.9B tokens | Narrative + footnotes + ordinary statements | 2,048 |\n| 9.9B–18.0B tokens | Full corpus, including tables/XBRL/exhibits | 4,096 |\n\nWithin each tier, shuffle deterministically using a fixed seed.\n\nRecommended seed:\n\n```text\ndata_shuffle_seed = 20250308\n```\n\n### Pass 2: full-distribution consolidation, 18B tokens\n\nUse all retained documents exactly once more, with stratified sampling across:\n\n- filing type,\n- issuer,\n- year,\n- industry,\n- document length,\n- table density.\n\n| Pass 2 range | Data | Context length |\n|---|---|---:|\n| 18.0B–22.5B tokens | Full stratified corpus | 2,048 |\n| 22.5B–36.0B tokens | Full stratified corpus | 4,096 |\n\nUse a different deterministic seed:\n\n```text\ndata_shuffle_seed = 20250309\n```\n\nThis gives the model a first pass that learns financial language, accounting structure, and common filing syntax before spending the majority of training on full-length filings and difficult table-heavy material.\n\n---\n\n## 5. Optimizer\n\nUse AdamW.\n\n```text\noptimizer = AdamW\nbeta1 = 0.9\nbeta2 = 0.95\nepsilon = 1e-8\ngradient_clip_norm = 1.0\n```\n\nWeight decay:\n\n```text\nweight_decay = 0.10\n```\n\nApply weight decay to:\n\n- all attention projection matrices,\n- all MLP matrices,\n- token embedding/output matrix.\n\nDo not apply weight decay to:\n\n- RMSNorm scale parameters,\n- biases, if any are later introduced,\n- scalar/logit-scale parameters, if added.\n\nUse BF16 mixed precision with FP32 optimizer states and FP32 master weights if your stack requires them.\n\n---\n\n## 6. WSD learning-rate schedule\n\nUse a token-based warmup-stable-decay schedule, not an epoch-based schedule.\n\n| Phase | Token range | Learning rate |\n|---|---:|---|\n| Warmup | 0–2.0B tokens | Linear from `0` to `3.0e-4` |\n| Stable | 2.0B–30.0B tokens | Constant at `3.0e-4` |\n| Decay | 30.0B–36.0B tokens | Cosine decay from `3.0e-4` to `3.0e-5` |\n\nFormally:\n\n```text\npeak_lr = 3.0e-4\nmin_lr  = 3.0e-5\nwarmup_tokens = 2.0e9\nstable_end_tokens = 30.0e9\ntotal_tokens = 36.0e9\n```\n\nWarmup:\n\n```text\nlr(T) = peak_lr * T / warmup_tokens\n```\n\nStable:\n\n```text\nlr(T) = peak_lr\n```\n\nDecay:\n\n```text\np = (T - stable_end_tokens) / (total_tokens - stable_end_tokens)\n\nlr(T) = min_lr + 0.5 * (peak_lr - min_lr) * (1 + cos(pi * p))\n```\n\nUse cumulative non-padding tokens `T`, not optimizer-step number, as the LR-schedule clock.\n\n---\n\n## 7. Global batch-size ramp\n\nUse a token-based global batch ramp. This avoids a large-batch optimization shock early in training.\n\n| Training period | Global batch tokens | At 1,024 ctx | At 2,048 ctx | At 4,096 ctx |\n|---|---:|---:|---:|---:|\n| First 1,024 updates | 524,288 | 512 sequences | 256 sequences | 128 sequences |\n| Next 1,400 updates | 1,048,576 | 1,024 sequences | 512 sequences | 256 sequences |\n| Remaining updates | 2,097,152 | 2,048 sequences | 1,024 sequences | 512 sequences |\n\nThe first two batch stages process:\n\n```text\n1,024 × 524,288   = 536,870,912 tokens\n1,400 × 1,048,576 = 1,468,006,400 tokens\n```\n\nAfter that, use:\n\n```text\nglobal_batch_tokens = 2,097,152\n```\n\nFor an exact 36B-token run, use a smaller final update at the end of each corpus pass as needed to avoid crossing an epoch boundary. Do not fill those updates with repeated examples merely to maintain the nominal batch size.\n\nWith 64 GPUs, an operational configuration at 4,096 context is:\n\n```text\nmicrobatch = 1 sequence/GPU\ndata-parallel workers = 64\ngradient accumulation = 8\n64 × 1 × 8 × 4096 = 2,097,152 tokens/update\n```\n\nFor shorter contexts, increase gradient accumulation to preserve the same global token batch.\n\n---\n\n## 8. Systems configuration\n\nRecommended baseline infrastructure:\n\n```text\n64 × H100 80GB, or equivalent\nBF16 compute\nFlashAttention-2 or newer\nFSDP full sharding or ZeRO-3\nActivation checkpointing per Transformer block\nSequence packing enabled\nAsynchronous data prefetch\nFused AdamW\n```\n\nUse deterministic settings where practical:\n\n```text\nmodel_seed = 1234\ndata_seed_pass1 = 20250308\ndata_seed_pass2 = 20250309\n```\n\nCheckpoint every:\n\n```text\n250M training tokens\n```\n\nEvaluate every:\n\n```text\n100M training tokens\n```\n\nKeep at least:\n\n- latest checkpoint,\n- best validation-loss checkpoint,\n- best finance-specific held-out benchmark checkpoint,\n- checkpoints at 18B, 30B, and 36B tokens.\n\n---\n\n## 9. Loss and monitoring\n\nPrimary loss:\n\n```text\nnext-token causal cross-entropy\n```\n\nMask loss on:\n\n- padding tokens,\n- optional document metadata fields you do not want the model to predict,\n- any accidental parser artifacts.\n\nTrack at minimum:\n\n1. Validation cross-entropy/perplexity.\n2. Loss separately for:\n   - narrative text,\n   - tables,\n   - numbers,\n   - XBRL-heavy text,\n   - 10-K,\n   - 10-Q,\n   - earnings releases if included.\n3. Token-level numeric error slices:\n   - percentages,\n   - dollar amounts,\n   - dates,\n   - accounting line items.\n4. Memorization checks against held-out filings and unique strings.\n5. Training/validation loss divergence after the second corpus pass.\n\n---\n\n## Final recipe summary\n\n```text\nTokenizer:\n  Byte-level BPE, vocab=50,304\n\nModel:\n  Decoder-only Transformer\n  28 layers\n  d_model=2048\n  16 attention heads\n  SwiGLU d_ff=5376\n  RoPE theta=500000\n  max_seq_len=4096\n  tied embeddings\n  ~1.498B parameters\n\nTraining tokens:\n  36B total = 2 passes over 18B-token corpus\n\nOptimizer:\n  AdamW(beta1=0.9, beta2=0.95, eps=1e-8)\n  weight_decay=0.10\n  grad_clip=1.0\n\nWSD LR:\n  0–2B: linear warmup to 3e-4\n  2B–30B: constant 3e-4\n  30B–36B: cosine decay to 3e-5\n\nGlobal batch ramp:\n  524,288 tokens for first 1,024 updates\n  1,048,576 tokens for next 1,400 updates\n  2,097,152 tokens thereafter\n\nCurriculum:\n  Pass 1: easy narrative → full filings, 1024 → 2048 → 4096 context\n  Pass 2: full stratified corpus, 2048 → 4096 context\n```\n\nThis setup is intentionally conservative: it prioritizes stable training, long-context financial-document competence, numerical/table exposure, and avoids relying on external general-domain pretraining data."
+          }
+        ]
+      }
+    ]
+  }
+}

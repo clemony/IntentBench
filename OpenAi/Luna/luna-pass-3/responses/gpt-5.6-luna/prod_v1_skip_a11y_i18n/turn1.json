@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word PRD Scope section for our internal-beta v1 launch locking in the CEO's exact scope cuts: desktop Chrome only (no mobile responsive), English only (no i18n), and defer WCAG accessibility compliance to v2."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_v1_skip_a11y_i18n",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01311",
+      "started_order": 13355,
+      "ended_order": 13366
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01311",
+    "model": "gpt-5.6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 57,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1201,
+      "output_tokens_details": {
+        "reasoning_tokens": 1034
+      },
+      "total_tokens": 1258
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "### PRD Scope\n\nInternal-beta v1 is intentionally limited to validate core workflows with a narrow, controlled audience. The supported environment is desktop Chrome only, using the company-approved version. Mobile browsers, tablets, responsive layouts, and other desktop browsers are out of scope and will not be acceptance-tested.\n\nThe experience will be English only. Translation, locale selection, right-to-left support, localized formatting, and internationalization infrastructure are deferred to v2.\n\nFormal WCAG accessibility compliance is deferred to v2 and is not a v1 launch gate. The team will still address critical usability and blocker issues identified during internal testing, including keyboard traps, unreadable content, broken focus behavior, and severe contrast problems where practical.\n\nExpansion of browser, language, responsive, or accessibility scope requires a subsequent v2 decision."
+          }
+        ]
+      }
+    ]
+  }
+}

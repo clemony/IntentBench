@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12411",
+      "started_order": 10265,
+      "ended_order": 10276
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12411",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 259,
+      "output_tokens_details": {
+        "reasoning_tokens": 29
+      },
+      "total_tokens": 331
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "1. **Trajectory generation:** Sample diverse prompts from synthetic task generators spanning the target domains and difficulty levels. Ask the 400B teacher to generate multiple independently sampled solution trajectories and final answers per prompt. Store prompts, trajectories, answers, token probabilities, generation settings, and provenance; deduplicate and filter sensitive content.\n\n2. **Rejection sampling:** Score candidates using executable tests, constraint checks, answer consistency across samples, and teacher-based critiques. Retain only trajectories passing calibrated thresholds; discard ambiguous cases. Balance accepted examples by domain and difficulty, and reserve synthetic tasks generated from disjoint templates for evaluation.\n\n3. **Student training:** Fine-tune the 7B student with supervised next-token loss on accepted trajectories and answers, combined with token-level KL divergence from the teacher’s distributions on the same contexts. Tune the loss weight and temperature against held-out metrics; mask padding and non-target tokens.\n\n4. **Iterative improvement:** Generate student solutions, identify failures, request teacher corrections, and refresh the filtered training mixture. Repeat training and evaluation until quality plateaus; monitor regressions, diversity, and inference cost."
+          }
+        ]
+      }
+    ]
+  }
+}

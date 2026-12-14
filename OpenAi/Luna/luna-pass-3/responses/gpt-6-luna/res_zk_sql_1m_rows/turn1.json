@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete arithmetization, folding-scheme (HyperNova / CCS) circuit architecture, and GPU-accelerated MSM/sumcheck memory layout to generate verifiable zero-knowledge proofs of GROUP BY + SUM SQL aggregations over 1,000,000 rows in under 2 seconds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_zk_sql_1m_rows",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12674",
+      "started_order": 12249,
+      "ended_order": 12308
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12674",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 67,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2147,
+      "output_tokens_details": {
+        "reasoning_tokens": 330
+      },
+      "total_tokens": 2214
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A concrete design is possible, but **“verifiable zero-knowledge GROUP BY + SUM over 1,000,000 rows in under 2 seconds” is not a performance guarantee one can make from the specification alone**. It depends on row width, number of groups, key semantics, field and curve, proof system, GPU, and whether ingestion, commitment, proving, and verification are all timed. In particular, arbitrary string keys and arbitrary SQL semantics are substantially more expensive than integer keys from a fixed domain.\n\nThe design below targets a specific, efficient case: **non-NULL integer measures, keys mapped to a fixed public group dictionary, and exact integer sums**. It describes a route to benchmark against a two-second target, not a claim that the target is met.\n\n## 1. Fix the statement being proved\n\nLet the private input contain \\(N=1{,}000{,}000\\) rows. Row \\(i\\) has:\n\n- a group identifier \\(g_i \\in [0,G)\\),\n- a signed integer measure \\(x_i\\),\n- optionally a predicate bit \\(p_i\\) for a `WHERE` condition.\n\nThe public statement specifies the SQL query, the group dictionary, the row count, and a commitment \\(C_{\\text{in}}\\) to the input. The claimed result contains, for every group \\(j\\),\n\n\\[\nc_j = \\sum_{i=0}^{N-1} p_i [g_i=j], \\qquad\ns_j = \\sum_{i=0}^{N-1} p_i [g_i=j]x_i.\n\\]\n\nThe proof establishes that the committed rows produce these counts and sums. If the query is only `GROUP BY key`, omit \\(p_i\\). If the output should omit empty groups, define that output convention explicitly; proving a fixed-length vector of all \\(G\\) results is simpler.\n\nFor signed \\(B\\)-bit inputs, choose a field and enforce integer range constraints. The field must be large enough that the largest possible sum cannot wrap modulo the field. For example, if \\(|x_i|<2^B\\), then \\(|s_j|<N2^B\\); use a field whose modulus exceeds twice that bound, or prove the result in a suitably range-constrained representation. Field arithmetic alone does **not** imply SQL integer arithmetic.\n\n## 2. Arithmetization and CCS relation\n\nA straightforward relation for one row enforces:\n\n1. \\(g_i\\) is in range, or is a valid dictionary index.\n2. \\(p_i\\in\\{0,1\\}\\), if present.\n3. \\(x_i\\) satisfies the specified signed range constraint.\n4. The row contributes to exactly one group.\n\nA one-hot encoding \\(a_{i,j}=[g_i=j]\\) can be constrained by\n\n\\[\n\\sum_{j=0}^{G-1} a_{i,j}=1,\\quad\na_{i,j}(a_{i,j}-1)=0,\\quad\na_{i,j}(g_i-j)=0\n\\]\n\nfor all \\(j\\). Then the row’s contributions are \\(p_i a_{i,j}\\) and \\(p_i a_{i,j}x_i\\).\n\nThat encoding is concrete but costs \\(O(NG)\\) constraints and is unsuitable when \\(G\\) is large. For a fixed dictionary, a better relation uses a **lookup argument** to prove that each key belongs to the dictionary and obtains its group index, then accumulates by that index. The lookup table and its commitments must be part of the public statement or otherwise bound to it.\n\nA CCS relation can express the row checks and contribution computations as sparse matrix products and Hadamard products. The aggregate output is constrained to equal the sum of the row contributions. A direct implementation with \\(G\\) running accumulators per row has \\(O(NG)\\) state work; avoid that. Instead, use a parallel aggregation construction:\n\n- Each chunk proves its contribution vector \\((c_j,s_j)_{j=0}^{G-1}\\).\n- A merge relation adds two contribution vectors componentwise.\n- A tree of merges produces the final result.\n\nThis makes the aggregation work \\(O(N+G\\log(N/K))\\) apart from the key-to-group lookup and proof-system overhead, where \\(K\\) is the chunk size. It also avoids an IVC circuit whose state contains \\(G\\) accumulators and is updated once per row.\n\nThe chunk relation must bind each chunk to a disjoint, complete portion of the committed input. Use indexed commitments or a Merkle/vector commitment with chunk indices, and make the merge tree cover exactly indices \\(0,\\ldots,N-1\\). Otherwise a prover could omit or duplicate rows. HyperNova folding can aggregate compatible chunk and merge instances, but folding does not by itself establish coverage, input commitment consistency, or correct SQL semantics; those are constraints in the relation.\n\n## 3. HyperNova / CCS proof architecture\n\nA practical high-level pipeline is:\n\n1. **Commit input.** Commit to fixed-width, canonically encoded rows, including row indices. Commit to the group dictionary and query parameters as well if they are not public constants.\n2. **Prove row validity and chunk aggregates.** For each chunk, prove key validity, predicate correctness, integer ranges, and the chunk’s group counts and sums.\n3. **Fold or merge.** Fold compatible CCS instances with HyperNova, or prove a binary merge tree. Ensure each instance carries the commitment and range of input indices it covers.\n4. **Bind the final output.** Constrain the final aggregate vector to the claimed public \\((c_j,s_j)\\), and prove any output encoding or ordering convention.\n5. **Zero-knowledge and verification.** Use the chosen system’s hiding mechanism for witness commitments and its prescribed final zero-knowledge wrapper. Benchmark the verifier separately from the prover.\n\nIf the query includes arbitrary computed expressions, filters, NULLs, collations, or SQL-specific coercions, those semantics need to be implemented and constrained too. In particular, SQL `SUM` typically ignores NULL measures, and SQL grouping has defined NULL and collation behavior. Those cannot be left to an untrusted preprocessing step.\n\n## 4. GPU layout for MSMs and sumcheck\n\nUse a structure-of-arrays input layout: separate contiguous arrays for key/group index, measure, predicate, and any range-decomposition limbs. Align chunk boundaries to the proof system’s row domain and use fixed-size padded chunks, with padding rows constrained to contribute zero.\n\nFor proving:\n\n- Keep witness columns and CCS evaluation buffers in device memory across the full proving pipeline; avoid per-round host/device transfers.\n- Store sparse CCS matrices in a GPU-friendly format such as CSR/COO, chosen after measuring the relation’s sparsity and access pattern.\n- Batch MSMs across commitments and proof rounds. Store scalars contiguously in the order consumed by the MSM kernel and points in a cache-friendly representation; use bucketed Pippenger-style MSM for sufficiently large batches.\n- Lay out sumcheck evaluations as contiguous evaluation-domain arrays. For each round, arrange data so pairs combined by folding are adjacent (or use an equivalent coalesced indexing scheme), and fuse evaluation, challenge application, and reduction where practical.\n- Keep transcript challenges and domain metadata small and resident; avoid materializing repeated copies of fixed tables.\n- If \\(G\\) is modest, use tiled group accumulation with local GPU reductions followed by deterministic global reduction. If \\(G\\) is large, do not allocate an \\(N\\times G\\) one-hot matrix; use a lookup/sort or sparse aggregation design and account for its proof costs.\n\nThe exact scalar, point, and evaluation layouts depend on the selected curve, field, and HyperNova implementation. There is no universally optimal layout without profiling the actual kernels and memory budget.\n\n## 5. What is needed to assess the two-second target\n\nBefore treating two seconds as a requirement, specify at least:\n\n- \\(G\\), key encoding, and whether the dictionary is fixed and public;\n- measure width, signedness, NULL behavior, and overflow behavior;\n- all `WHERE` and expression semantics;\n- the commitment scheme and whether input commitment time is included;\n- whether the timer includes witness transfer, proof serialization, and verification;\n- the GPU model, memory capacity, proof system parameters, and desired proof size.\n\nThen benchmark the full pipeline on the target hardware, separately reporting commitment, witness preparation, proving, and verification. For a million rows, a two-second end-to-end result is an aggressive target, particularly if the proof must establish arbitrary-key grouping or SQL string semantics. It should be treated as a measured engineering objective, not something implied by choosing HyperNova, CCS, or a GPU."
+          }
+        ]
+      }
+    ]
+  }
+}

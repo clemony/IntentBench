@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-06708",
+      "started_order": 4666,
+      "ended_order": 4673
+    }
+  ],
+  "response": {
+    "id": "release-receipt-06708",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 664,
+      "output_tokens_details": {
+        "reasoning_tokens": 469
+      },
+      "total_tokens": 736
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Start with a diverse prompt pool from licensed internal corpora and programmatically generated tasks; deduplicate and partition by task family to prevent leakage. Have the 400B teacher sample multiple reasoning trajectories per prompt across temperatures, recording intermediate steps, final answers, token log-probabilities, and tool outputs where applicable. Apply rejection sampling using executable checks, consistency across independent samples, format constraints, and teacher critiques; retain diverse, verified trajectories and downweight ambiguous cases.\n\nTrain the 7B student with masked SFT on accepted traces and final answers, plus temperature-scaled KL distillation against teacher token distributions on selected prefixes. Tune loss weights on a sealed synthetic validation suite. In subsequent rounds, sample student trajectories, verify them independently, request teacher corrections for failures, and retrain on fresh teacher data, verified student successes, and prior exemplars. Track accuracy, calibration, diversity, and contamination by task family; stop when gains plateau or regress."
+          }
+        ]
+      }
+    ]
+  }
+}

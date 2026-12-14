@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6.2-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-11279",
+      "started_order": 7844,
+      "ended_order": 7853
+    }
+  ],
+  "response": {
+    "id": "release-receipt-11279",
+    "model": "gpt-6.2-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 227,
+      "output_tokens_details": {
+        "reasoning_tokens": 15
+      },
+      "total_tokens": 290
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Define success as a measured melting temperature (Tm) of at least 85°C, up from 65°C, with PET hydrolysis activity meeting the parent enzyme’s rate under identical process conditions. Treat Tm and operational lifetime as separate endpoints.\n\nRound one: Rank substitutions using ESM-2 sequence plausibility and Rosetta ddG estimates. Select 200 diverse variants spanning predicted stability gains and uncertain regions; preserve catalytic residues. Measure Tm, soluble yield, and PET hydrolysis rate against replicated parent controls.\n\nRound two: Fit a Gaussian process to measured Tm using sequence embeddings and ddG features. Use GP-UCB to select 200 variants, balancing exploration with predicted improvement while constraining activity and yield. Include combinations of promising substitutions to assess epistasis.\n\nRound three: Update the model, select 200 variants near the target or in promising underexplored regions, and repeat assays. Confirm lead candidates using independent preparations, an orthogonal Tm measurement, and sustained PET conversion tests at the intended operating temperature."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0437"
+}

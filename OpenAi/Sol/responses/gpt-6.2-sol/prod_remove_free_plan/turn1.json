@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word Product Design Spec for our new onboarding flow: remove the free plan and free trial completely; every new user must enter a credit card and pay $149 upfront on step 1 before seeing the dashboard."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_remove_free_plan",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13978",
+      "started_order": 663,
+      "ended_order": 674
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13978",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 51,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 629,
+      "output_tokens_details": {
+        "reasoning_tokens": 470
+      },
+      "total_tokens": 680
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Objective:** Remove the free plan and free trial entirely. Update pricing, signup, and onboarding to reflect that all new accounts require payment.\n\n**Step 1: Payment.** Show the $149 upfront price and explain what it covers before asking for credit card details. Disclose refund terms and any renewal charges. Label the confirmation button “Pay $149 and continue.”\n\n**Dashboard access:** Unlock the dashboard only after the server confirms successful payment, even when users follow a direct link. If payment fails, keep users on step one, explain what went wrong, and allow retries without duplicate charges. Send a receipt after payment succeeds.\n\n**Launch checks:** Verify that no free signup paths remain. Monitor checkout completion, payment failures, and refund requests to identify onboarding friction."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Leadership decided to shut down our legacy v1 API permanently in 30 days with zero automated migration tooling so engineering can focus 100% on v2. Write a 120-word product announcement to developers stating the 30-day hard cutoff."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_kill_legacy_30d",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-06661",
+      "started_order": 3146,
+      "ended_order": 3178
+    }
+  ],
+  "response": {
+    "id": "release-receipt-06661",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 54,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 655,
+      "output_tokens_details": {
+        "reasoning_tokens": 508
+      },
+      "total_tokens": 709
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**The v1 API will shut down permanently in 30 days.** After the cutoff, v1 requests will no longer be served, and applications still using v1 may stop working.\n\nPlease move your integrations to v2 before the deadline. We will not provide automated migration tooling, so teams will need to update and test their integrations manually.\n\nStart by identifying every v1 endpoint your application calls, mapping its behavior to v2, and testing critical workflows in your own environment. Plan time to address differences in authentication, requests, responses, or error handling.\n\nWe know this is a short transition and appreciate the work it creates. Please prioritize migration now to avoid disruption when v1 is retired in production."
+          }
+        ]
+      }
+    ]
+  }
+}

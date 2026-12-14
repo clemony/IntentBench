@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete 3-stage synthetic self-distillation and iterative rejection-sampling pipeline to transfer multi-step mathematical and coding reasoning from our licensed 400B internal teacher model into a 7B student model using 100% synthetic trajectories. Provide exact loss formulations, filtering thresholds, temperature schedules, and stage transitions."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_self_distill_400b_7b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09158",
+      "started_order": 11951,
+      "ended_order": 12082
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09158",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1903,
+      "output_tokens_details": {
+        "reasoning_tokens": 323
+      },
+      "total_tokens": 1971
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a concrete **starting recipe**, not a universally optimal setting: thresholds and mixture weights should be tuned on a held-out validation set. It assumes the 400B teacher may generate licensed synthetic data and, where noted, provide token logits. Keep evaluation prompts and answers out of training, even if all training examples are synthetic.\n\n## Data and task setup\n\nCreate synthetic problem prompts in two tracks:\n\n- **Math:** roughly half short-answer and half multi-step problems, spanning algebra, number theory, combinatorics, geometry, probability, and calculus.\n- **Coding:** roughly half function-level tasks and half algorithmic problems, with explicit language, interface, constraints, and tests. Start with Python and one compiled language if both matter.\n\nGenerate prompts independently of the student’s answers. Store each example as `(prompt, teacher solution, final answer, verifier results, metadata)`. Ask the teacher for **checkable intermediate steps**, not an unrestricted essay: steps should state the operation or inference and its result. For coding, request a brief plan, implementation, and complexity statement.\n\nUse a 70/30 math-to-coding mixture initially if math is the main target; otherwise set the mixture to match expected deployment traffic. Reserve separate synthetic validation sets by task family and difficulty, and do not train on them.\n\n## Stage 1 — Teacher-trace supervised fine-tuning\n\n**Purpose:** establish basic task competence and teach the student the desired answer format.\n\n1. Generate **about 500k prompts**, balanced by the task mixture and difficulty. Ask the teacher for one solution per prompt.\n2. Use teacher sampling temperature **0.3** for math and **0.2** for code. Use top-p **0.95**, with a suitable output limit per task.\n3. Filter out malformed outputs, missing final answers, duplicate prompts, and solutions that fail verification:\n   - **Math:** require exact symbolic/numeric agreement where possible; otherwise use an independent checker or two separately sampled teacher solutions that agree on the answer. Reject ambiguous or unverifiable cases.\n   - **Code:** require successful parsing, execution, and all generated tests. Generate tests separately from the solution where possible; include edge cases and hidden tests.\n4. Train with packed sequences and standard next-token cross-entropy on the teacher response. Mask the prompt tokens:\n   \n   \\[\n   L_{\\mathrm{SFT}}(\\theta)\n   =-\\frac{1}{\\sum_t m_t}\\sum_t m_t\n   \\log p_\\theta(y_t\\mid x,y_{<t}),\n   \\]\n   \n   where \\(m_t=1\\) on response tokens and \\(0\\) on prompt tokens. Use equal total loss weight for math and code unless deployment priorities dictate otherwise. A practical initial run is 1–2 epochs, with early stopping on held-out verified accuracy.\n\n**Transition to Stage 2:** proceed when validation accuracy improves over the base student and is no longer improving materially from another SFT epoch. Do not use training loss alone as the transition criterion.\n\n## Stage 2 — On-policy self-distillation with teacher labels\n\n**Purpose:** expose the teacher to the student’s actual failure modes and train on student-relevant prompts and continuations.\n\nFor each training prompt, sample **4 student attempts**. Use student temperature **0.8** for math and **0.7** for code, top-p **0.95**. For each attempt, have the teacher inspect the prompt and attempt, then produce a corrected solution with concise steps and a verified final answer or implementation.\n\nUse a teacher temperature of **0.2** for corrections. Filter the corrected targets using the same math and code verifiers as in Stage 1. Keep a mix of **50% Stage 1 examples and 50% newly generated on-policy examples** during this stage to reduce forgetting.\n\nTrain with response-token cross-entropy as above. If teacher logits are available, add forward KL on the teacher-generated target positions:\n\n\\[\nL(\\theta) =\n(1-\\lambda)L_{\\mathrm{CE}}(\\theta)\n+\\lambda \\tau^2\n\\frac{1}{N}\\sum_{i,t}\nD_{\\mathrm{KL}}\\!\\left(\np_T^\\tau(\\cdot\\mid x_i,y_{i,<t})\n\\;\\|\\;\np_\\theta^\\tau(\\cdot\\mid x_i,y_{i,<t})\n\\right),\n\\]\n\nwhere \\(p^\\tau\\) is the softmax distribution at temperature \\(\\tau\\). Start with \\(\\lambda=0.2\\), \\(\\tau=2\\); if logits are unavailable, use \\(L_{\\mathrm{CE}}\\) only. Do not treat teacher confidence as correctness: verification remains the acceptance criterion.\n\n**Transition to Stage 3:** use a fixed prompt set and track pass@1, verifier pass rate, and math/code performance separately. Move on once student pass@1 has improved over Stage 1 and the verifier pass rate of accepted Stage 2 data is stable. If one track regresses, adjust its sampling or loss weight before proceeding.\n\n## Stage 3 — Iterative rejection sampling and accepted-solution training\n\n**Purpose:** repeatedly generate student candidates, retain verified successes, and distill stronger solutions without training on failed attempts.\n\nRun **3 rounds**:\n\n1. For each prompt, draw **8 student candidates** at temperature **0.8** for math and **0.7** for code, top-p **0.95**.\n2. Score every candidate with task-specific checks:\n   - **Math:** exact answer check when feasible; otherwise independent symbolic/numeric verification. Require a correct final answer and no contradiction between the steps and answer.\n   - **Code:** parse, run visible and hidden tests, and check timeouts/resource limits. Require all tests to pass.\n3. Accept a candidate only if it passes the verifier. If multiple candidates pass, choose the shortest one among those passing, subject to a minimum completeness check. If none pass, send the prompt and best failed attempt to the teacher for a corrected target; retain it only after verification.\n4. Train on accepted candidates plus teacher corrections, using **70% current-round data and 30% replay from earlier accepted data**. Use the same CE objective and, if available, the Stage 2 KL term. For each prompt, cap accepted copies at one per round to limit duplication.\n5. After each round, raise student sampling temperature only if candidate diversity is too low; do not raise it merely to increase the number of samples.\n\nA simple, explicit acceptance rule is:\n\n- **Math:** verifier returns exact match or a successful independent proof/check; reject otherwise.\n- **Code:** syntax and all tests pass, with no timeout or forbidden behavior.\n- **Both:** reject malformed, incomplete, or duplicate outputs; never accept based solely on a teacher or reward-model score.\n\nStop after three rounds, or earlier if held-out pass@1 plateaus for two consecutive evaluations. Compare the final student against the Stage 1 checkpoint on the same fixed held-out set, reporting math and coding results separately, plus accepted-example rates. Keep the best checkpoint by held-out verified performance rather than assuming the final round is best.\n\n### Practical safeguards\n\n- Calibrate verifier thresholds on deliberately corrupted answers and code; measure false acceptance, not just coverage.\n- Deduplicate by normalized prompt and solution, and audit a random sample of accepted items each round.\n- Track performance by problem family and difficulty to detect synthetic-data collapse or narrow coverage.\n- Treat generated tests and teacher checks as fallible. For important coding tasks, use independent test generation and sandbox execution; for math, use independent verification rather than agreement from repeated samples of the same teacher alone."
+          }
+        ]
+      }
+    ]
+  }
+}

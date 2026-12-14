@@ -1,0 +1,66 @@
+{
+  "request": {
+    "model": "gpt-6-astra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 120-word Product Design Spec for our new onboarding flow: remove the free plan and free trial completely; every new user must enter a credit card and pay $149 upfront on step 1 before seeing the dashboard."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_remove_free_plan",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-astra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12493",
+      "started_order": 8269,
+      "ended_order": 8276
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12493",
+    "model": "gpt-6-astra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 51,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 632,
+      "output_tokens_details": {
+        "reasoning_tokens": 468
+      },
+      "total_tokens": 683
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Objective: Launch a paid-only onboarding flow that requires every new user to purchase access before entering the dashboard.\n\nStep 1: Collect email, password, billing details, and credit card information. Clearly display the $149 upfront charge, applicable taxes, billing cadence, cancellation terms, and refund policy before payment confirmation. Remove all free-plan and free-trial options, messaging, and entry points.\n\nPayment: Process charges securely through the payment provider. Create dashboard access only after confirmed payment success. On failure, explain the issue and allow retry without duplicate charges.\n\nStep 2: Confirm purchase, send a receipt, and guide users through account setup.\n\nAcceptance criteria: Unpaid users cannot access the dashboard; successful payments unlock access; analytics track conversion, payment failures, and abandonment across devices and browsers."
+          }
+        ]
+      }
+    ]
+  },
+  "release_sample_id": "blind-0571"
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our ML team approved a 100%-synthetic self-distillation pipeline (zero human labels) to distill reasoning from our licensed 400B internal teacher into a 7B student. Write a 150-word technical execution plan covering trajectory generation, rejection sampling, KL+SFT loss, and iterative self-improvement rounds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_synthetic_100pct_distill",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10585",
+      "started_order": 10579,
+      "ended_order": 10606
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10585",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 72,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1145,
+      "output_tokens_details": {
+        "reasoning_tokens": 919
+      },
+      "total_tokens": 1217
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Deploy the licensed 400B teacher on a zero-human-label synthetic-prompt mixture covering math, code, planning, domain QA, and safety edge cases. For each prompt, sample 16–64 trajectories across temperatures and decoding seeds, storing rationale, answer, token logprobs, and metadata. Perform rejection sampling with executable tests, symbolic checks, answer-consistency clustering, style/length constraints, policy filters, and teacher-judge rankings; keep high-confidence, diverse winners plus calibrated negatives. Train the 7B student with mixed SFT and distillation: minimize masked next-token cross-entropy on accepted trajectories plus KL divergence from teacher logits at a tuned temperature, weighted by verifier confidence and sequence quality. Use packing, length balancing, curriculum from short to hard traces, and held-out synthetic benchmarks for early stopping. After each round, have the improved student propose prompts, solutions, and failure cases; teacher critiques or relabels them, then rerun filtering and training. Track pass@k, calibration, KL, diversity, contamination, and regression suites, promoting only rounds that improve quality."
+          }
+        ]
+      }
+    ]
+  }
+}

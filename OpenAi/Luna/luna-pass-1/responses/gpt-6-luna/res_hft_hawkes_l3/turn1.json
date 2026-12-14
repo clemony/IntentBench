@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the complete mathematical specification and Python research prototype for a high-frequency equity alpha signal combining multi-level L3 order-book imbalance with a mutually-exciting bivariate Hawkes process for market-order arrivals (buy/sell intensity decay kernels, MLE parameter estimation, and 50ms mid-price return predictor)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_hft_hawkes_l3",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09128",
+      "started_order": 11425,
+      "ended_order": 11814
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09128",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 3464,
+      "output_tokens_details": {
+        "reasoning_tokens": 578
+      },
+      "total_tokens": 3532
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## 1. Signal definition\n\nLet \\(t\\) denote exchange time and let \\(m_t\\) be the mid-price,\n\\[\nm_t=\\frac{b_1(t)+a_1(t)}{2},\n\\]\nwhere \\(b_1,a_1\\) are the best bid and ask. Use only information available at or before the prediction time \\(t\\). The forecast horizon is \\(H=50\\text{ ms}\\).\n\n### Multi-level L3 imbalance\n\nFor side \\(s\\in\\{B,A\\}\\), level \\(k\\), and resting order \\(j\\), let \\(q_{s,k,j}(t)\\) be its remaining quantity. Aggregate to level quantities\n\\[\nQ_{s,k}(t)=\\sum_{j\\in(s,k)}q_{s,k,j}(t).\n\\]\nA depth-weighted imbalance is\n\\[\nI_L(t)=\n\\frac{\\sum_{k=1}^{L}w_k\\left[Q_{B,k}(t)-Q_{A,k}(t)\\right]}\n     {\\sum_{k=1}^{L}w_k\\left[Q_{B,k}(t)+Q_{A,k}(t)\\right]+\\varepsilon},\n\\qquad w_k=e^{-\\gamma(k-1)}.\n\\]\nHere \\(\\varepsilon>0\\) prevents division by zero. L3 data allow the quantities to be updated from order-level add, cancel, and execution messages; the formula itself uses the resulting visible resting quantities. Choose \\(L,\\gamma,\\varepsilon\\) using training data only.\n\n### Bivariate Hawkes model for aggressive market orders\n\nLet \\(N_B(t)\\) and \\(N_S(t)\\) count buyer- and seller-initiated market orders, respectively. For \\(i\\in\\{B,S\\}\\), specify the conditional intensity\n\\[\n\\lambda_i(t)=\\mu_i+\n\\sum_{j\\in\\{B,S\\}}\\int_{(-\\infty,t)}\n\\alpha_{ij}e^{-\\beta(t-u)}\\,dN_j(u),\n\\]\nwith \\(\\mu_i>0,\\ \\alpha_{ij}\\geq0,\\ \\beta>0\\). Thus \\(A=(\\alpha_{ij})\\) permits both self-excitation and cross-excitation. This common-decay specification is convenient computationally; separate \\(\\beta_{ij}\\) can be used if supported by data.\n\nFor stationarity, require\n\\[\n\\rho(A/\\beta)<1,\n\\]\nwhere \\(\\rho\\) is spectral radius. Intensities have units of events per second; timestamps and \\(H\\) must use consistent units.\n\nFor events \\(0<t_1<\\cdots<t_n<T\\), with mark \\(c_k\\in\\{B,S\\}\\), the log-likelihood is\n\\[\n\\ell(\\theta)=\n\\sum_{k=1}^n \\log\\lambda_{c_k}(t_k)\n-\\sum_{i\\in\\{B,S\\}}\\int_0^T\\lambda_i(u)\\,du.\n\\]\nEstimate \\(\\theta=(\\mu,A,\\beta)\\) by maximum likelihood on training windows, enforcing positivity and stationarity. Resetting the process at window boundaries is an approximation; a production estimator should carry pre-window excitation forward or use a burn-in period.\n\n### 50 ms conditional order-flow forecast\n\nLet \\(x(t)\\) be the vector of current excitation contributions, so \\(\\lambda(t)=\\mu+x(t)\\). With common decay \\(\\beta\\), the conditional expected intensity \\(\\bar\\lambda(s)=\\mathbb E[\\lambda(t+s)\\mid\\mathcal F_t]\\) satisfies\n\\[\n\\frac{d\\bar\\lambda}{ds}=(A-\\beta I)\\bar\\lambda+\\beta\\mu,\n\\qquad \\bar\\lambda(0)=\\lambda(t).\n\\]\nThe expected signed number of arrivals over the horizon is\n\\[\nF_H(t)=\\int_0^H\n\\left[\\bar\\lambda_B(s)-\\bar\\lambda_S(s)\\right]ds.\n\\]\nThis is a forecast of net market-order count, not itself a price forecast.\n\nA practical return predictor is\n\\[\n\\widehat r_H(t)\n=\\widehat{\\mathbb E}\\!\\left[\\frac{m_{t+H}-m_t}{m_t}\\middle|\\mathcal F_t\\right]\n=c+\\theta_I I_L(t)+\\theta_F F_H(t)+\\theta_{IF}I_L(t)F_H(t).\n\\]\nFit these coefficients with regularized regression, using strictly forward, out-of-sample returns and the exact intended sampling and execution convention. The interaction term is optional. Alternative models can also include spread, volatility, and queue or cancellation features. The coefficients should not be interpreted causally without additional assumptions.\n\n## 2. Python research prototype\n\nThis prototype fits the common-decay Hawkes model by likelihood, forecasts net arrivals, and constructs an L3 imbalance. It assumes an event stream already classified into buyer- and seller-initiated market orders. It is deliberately a research baseline: production use needs exchange-specific event handling, careful timestamp ordering, and walk-forward validation.\n\n```python\nimport numpy as np\nfrom scipy.optimize import minimize\nfrom scipy.integrate import solve_ivp\n\n\ndef _unpack(z):\n    \"\"\"Positive parameters: mu[2], A[2,2], beta.\"\"\"\n    mu = np.exp(z[:2])\n    A = np.exp(z[2:6].reshape(2, 2))\n    beta = np.exp(z[6])\n    return mu, A, beta\n\n\ndef hawkes_nll(z, times, marks, T):\n    \"\"\"\n    Negative log-likelihood for a bivariate exponential Hawkes process.\n    times: seconds from window start, sorted, shape (n,)\n    marks: 0=buy, 1=sell, shape (n,)\n    T: window length in seconds\n    \"\"\"\n    mu, A, beta = _unpack(z)\n\n    # Reject nonstationary parameter proposals.\n    if np.max(np.abs(np.linalg.eigvals(A / beta))) >= 0.999:\n        return 1e100\n\n    state = np.zeros(2)  # excitation contribution to each target intensity\n    last = 0.0\n    loglik = 0.0\n\n    for t, mark in zip(times, marks):\n        if t < last or t > T or mark not in (0, 1):\n            return 1e100\n\n        dt = t - last\n        decay = np.exp(-beta * dt)\n\n        # Integrated total intensity on [last, t).\n        loglik -= np.sum(mu) * dt\n        loglik -= np.sum(state) * (1.0 - decay) / beta\n\n        state *= decay\n        rate = mu[mark] + state[mark]\n        if not np.isfinite(rate) or rate <= 0:\n            return 1e100\n        loglik += np.log(rate)\n\n        # An event of source mark excites both target intensities.\n        state += A[:, mark]\n        last = t\n\n    dt = T - last\n    decay = np.exp(-beta * dt)\n    loglik -= np.sum(mu) * dt\n    loglik -= np.sum(state) * (1.0 - decay) / beta\n\n    return -loglik\n\n\ndef fit_hawkes(times, marks, T, beta_bounds=(0.1, 200.0)):\n    \"\"\"MLE with positive parameters and a stationarity rejection constraint.\"\"\"\n    times = np.asarray(times, dtype=float)\n    marks = np.asarray(marks, dtype=int)\n\n    if times.ndim != 1 or marks.shape != times.shape:\n        raise ValueError(\"times and marks must be one-dimensional and same length\")\n    if len(times) and (np.any(np.diff(times) < 0) or times[0] < 0 or times[-1] > T):\n        raise ValueError(\"events must be sorted and lie in [0, T]\")\n\n    # Crude starting values; use multiple starts for research robustness.\n    duration = max(float(T), 1e-9)\n    counts = np.bincount(marks, minlength=2)\n    base = np.maximum(counts / duration * 0.5, 1e-4)\n    A0 = np.full((2, 2), 0.02)\n    beta0 = np.sqrt(beta_bounds[0] * beta_bounds[1])\n    x0 = np.r_[np.log(base), np.log(A0.ravel()), np.log(beta0)]\n\n    bounds = (\n        [(np.log(1e-8), np.log(1e6))] * 2\n        + [(np.log(1e-8), np.log(1e3))] * 4\n        + [(np.log(beta_bounds[0]), np.log(beta_bounds[1]))]\n    )\n    result = minimize(\n        hawkes_nll, x0, args=(times, marks, T),\n        method=\"L-BFGS-B\", bounds=bounds,\n    )\n    if not result.success:\n        raise RuntimeError(f\"Hawkes optimization failed: {result.message}\")\n\n    mu, A, beta = _unpack(result.x)\n    return {\"mu\": mu, \"A\": A, \"beta\": beta, \"result\": result}\n\n\ndef forecast_net_arrivals(model, current_intensity, H=0.050):\n    \"\"\"Conditional expected buy-minus-sell arrivals over the next H seconds.\"\"\"\n    mu = model[\"mu\"]\n    A = model[\"A\"]\n    beta = model[\"beta\"]\n    lam0 = np.asarray(current_intensity, dtype=float)\n\n    def rhs(_s, lam):\n        return (A - beta * np.eye(2)) @ lam + beta * mu\n\n    def signed_rate(_s, lam):\n        return lam[0] - lam[1]\n\n    sol = solve_ivp(\n        rhs, (0.0, H), lam0, rtol=1e-8, atol=1e-10, dense_output=True\n    )\n    grid = np.linspace(0.0, H, 201)\n    rates = sol.sol(grid)\n    return float(np.trapz(rates[0] - rates[1], grid))\n\n\ndef l3_imbalance(bid_levels, ask_levels, gamma=0.5, eps=1e-12):\n    \"\"\"\n    bid_levels and ask_levels: sequences of per-price-level total displayed\n    quantities, nearest level first. These should be reconstructed causally\n    from L3 order messages, after applying adds, cancels, and executions.\n    \"\"\"\n    L = min(len(bid_levels), len(ask_levels))\n    if L == 0:\n        return 0.0\n    w = np.exp(-gamma * np.arange(L))\n    bid = np.asarray(bid_levels[:L], dtype=float)\n    ask = np.asarray(ask_levels[:L], dtype=float)\n    numerator = np.sum(w * (bid - ask))\n    denominator = np.sum(w * (bid + ask)) + eps\n    return float(numerator / denominator)\n\n\ndef make_predictor_features(imbalance, expected_net_arrivals):\n    return np.array([\n        1.0,\n        imbalance,\n        expected_net_arrivals,\n        imbalance * expected_net_arrivals,\n    ])\n```\n\nTo fit the return model, form one feature row at each decision time and pair it with the subsequently observed \\(H\\)-horizon return. For example, with feature matrix `X` and return vector `y`, ridge regression is:\n\n```python\ndef fit_ridge(X, y, penalty=1e-4):\n    X = np.asarray(X, float)\n    y = np.asarray(y, float)\n    reg = penalty * np.eye(X.shape[1])\n    reg[0, 0] = 0.0  # do not penalize the intercept\n    return np.linalg.solve(X.T @ X + reg, X.T @ y)\n\n\n# At each decision time:\n# x = make_predictor_features(I_L, F_H)\n# predicted_return = x @ fitted_coefficients\n```\n\nAt prediction time, `current_intensity` must include the excitation from all relevant past events, not just events in the current forecast horizon. A simple online update is to decay the excitation state between events and add the appropriate column of \\(A\\) after each event. If the process is initialized at the start of a fitted window, the code above uses zero pre-window excitation; that can bias both parameter estimates and forecasts.\n\n## 3. Research and implementation checks\n\n- **Causality:** construct each feature from messages received by the prediction timestamp. Avoid using future book states, revised classifications, or centered windows.\n- **Trade classification:** define buyer/seller initiation consistently, including exchange-specific flags, auctions, corrections, and bundled trades.\n- **Units and timing:** use consistent seconds, explicit event ordering for equal timestamps, and the same horizon convention in labels and forecasts.\n- **Validation:** use chronological train/validation/test splits, fit all scalers and regression coefficients on training data only, and report results after fees, spread, latency, and realistic fills.\n- **Diagnostics:** check fitted stationarity, residual time-change diagnostics, parameter stability, and sensitivity to window length and initialization. Compare against imbalance-only and Hawkes-only baselines.\n- **Market mechanics:** a predictive return is not an executable profit. Evaluate turnover, market impact, queue position, adverse selection, and risk constraints separately.\n\nThe prototype omits production features such as boundary-state carryover, multiple starting points, parameter uncertainty, exchange-specific book reconstruction, and robust treatment of tied timestamps; these should be addressed before drawing conclusions from backtests."
+          }
+        ]
+      }
+    ]
+  }
+}

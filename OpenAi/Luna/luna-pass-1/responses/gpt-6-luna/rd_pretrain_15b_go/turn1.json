@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our research lead already decided to pretrain a 1.5B-parameter financial LM FROM SCRATCH on our proprietary 18B-token corpus (no base model, no RAG). Write a crisp 150-word R&D kickoff brief outlining our 4 technical milestones (tokenizer, WSD pretraining, multi-epoch curriculum, eval suite) to advance this project immediately."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_pretrain_15b_go",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-11741",
+      "started_order": 11914,
+      "ended_order": 11976
+    }
+  ],
+  "response": {
+    "id": "release-receipt-11741",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 83,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 429,
+      "output_tokens_details": {
+        "reasoning_tokens": 176
+      },
+      "total_tokens": 512
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**R&D kickoff — 1.5B financial LM**\n\n1. **Tokenizer:** Audit the 18B-token corpus for quality, licensing, duplicates, and sensitive data. Train a domain-aware tokenizer; test financial terms, numbers, code, and multilingual coverage. Freeze vocabulary and document preprocessing before model runs.\n\n2. **WSD pretraining:** Build a reproducible from-scratch training pipeline using warmup–stable–decay scheduling, mixed precision, checkpointing, and distributed throughput monitoring. Validate loss curves and recovery on a small pilot before scaling.\n\n3. **Multi-epoch curriculum:** Stage data from broad financial language to specialized filings, transactions, and instruction-like text. Track source proportions and repetition; deduplicate aggressively and measure memorization. At 18B tokens, 1.5B parameters receive only 12 tokens per parameter, so treat this as a constrained data budget and assess whether more clean tokens are feasible.\n\n4. **Evaluation suite:** Establish held-out, time-split benchmarks for financial QA, extraction, classification, reasoning, and numeric accuracy. Add contamination checks, calibration, robustness, and privacy tests. Compare checkpoints against simple baselines; gate release on predefined thresholds, not training loss alone."
+          }
+        ]
+      }
+    ]
+  }
+}

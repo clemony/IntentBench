@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our CTO made the final call to collapse all 14 microservices into a single Django + PostgreSQL monolith in Q2 (big-bang cutover, not strangler-fig). Write a 130-word engineering roadmap brief outlining the 4 sprint milestones."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_single_monolith_rewrite",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02494",
+      "started_order": 3183,
+      "ended_order": 3214
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02494",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 59,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 896,
+      "output_tokens_details": {
+        "reasoning_tokens": 697
+      },
+      "total_tokens": 955
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Q2 engineering roadmap:** Consolidate all 14 microservices into one Django and PostgreSQL monolith through a single, coordinated cutover, with no incremental production routing planned.\n\n**Sprint 1:** Inventory service contracts, dependencies, data ownership, traffic, and operational baselines; define monolith modules, migration mapping, acceptance criteria, and a freeze on divergent schemas.\n\n**Sprint 2:** Implement Django modules, PostgreSQL schemas, migrations, authentication, and internal interfaces; reproduce critical workflows, integrate observability, and run automated contract, security, and performance tests.\n\n**Sprint 3:** Rehearse full data migration and deployment in staging; validate reconciliation, load, failure recovery, backup restoration, and rollback timing against production-like traffic and signed-off thresholds.\n\n**Sprint 4:** Freeze writes, execute the big-bang migration and switch traffic; verify data integrity and service health, then either rollback within the agreed window or stabilize ownership and retire services."
+          }
+        ]
+      }
+    ]
+  }
+}

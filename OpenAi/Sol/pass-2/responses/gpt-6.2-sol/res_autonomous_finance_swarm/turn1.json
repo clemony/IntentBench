@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete 6-month R&D system design to automate 100% of our Accounts Payable / Accounts Receivable invoice ingestion, 3-way PO matching, exception resolution, and ACH disbursement using an autonomous multi-agent swarm with ZERO human-in-the-loop approval for invoices under $50,000."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_autonomous_finance_swarm",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02199",
+      "started_order": 2105,
+      "ended_order": 2146
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02199",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1916,
+      "output_tokens_details": {
+        "reasoning_tokens": 110
+      },
+      "total_tokens": 1984
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Build a **deterministic payment control plane with bounded agents around it**. Agents can extract invoice data, investigate mismatches, and request missing evidence. A versioned policy engine—not an agent—decides whether an invoice qualifies for straight-through payment, and a separate service is the only component that can submit ACH instructions.\n\nThe six-month target should be **100% automated intake and disposition, with zero per-invoice human approvals for eligible invoices below $50,000**. Disposition means *pay, reject, or hold with a reason and next action*. It does not mean paying every invoice. If an invoice cannot be verified, the system should hold it rather than invent evidence or turn an unresolved exception into an approval.\n\n## 1. System architecture\n\n| Component | Concrete design |\n|---|---|\n| **Intake and evidence store** | Ingest AP invoices from email, portal, EDI, and API; ingest AR remittance from bank feeds, lockbox, EDI, and email. Store originals immutably. Assign a case ID, hash the source, and deduplicate both exact files and business-level duplicates. Record unreadable or unsupported documents as cases rather than silently dropping them. |\n| **Workflow orchestrator** | Use a durable state machine, a relational case store, and a transactional outbox. Persist every transition and external command. Use an event bus for parallel investigations, but keep authoritative invoice, receipt, and ledger state in the ERP. |\n| **Bounded agent workers** | Extraction, match investigation, exception outreach, and AR remittance interpretation run as separate workers. Each returns structured findings with source references. Workers have narrow read permissions and can request approved actions, such as sending a templated message to a known contact. They cannot update bank details, create receipts, change policy, or release funds. |\n| **Match and policy engine** | Deterministic code evaluates trusted ERP records, verified payee status, duplicate and split-payment checks, tolerances, and exposure limits. It returns `ELIGIBLE`, `HOLD`, or `REJECT`, with reason codes and the policy version. Model confidence can route a case for re-extraction; it cannot override a failed check. |\n| **Payment executor** | An isolated service with tightly scoped bank credentials accepts only signed, unexpired authorizations from the policy engine. Each authorization binds the invoice IDs, exact amount, entity, payee account version, and expiry. The executor rechecks release conditions, reserves limits atomically, and records the submission before contacting the bank. |\n| **Reconciliation and audit** | Track ACH submission, bank acknowledgment, settlement, and returns as distinct events. Reconcile payment instructions to bank activity and ERP postings. Preserve the source evidence, policy inputs, authorization, and bank references needed to reconstruct each decision. |\n\nTreat every invoice attachment, email, and remittance memo as **untrusted data**, including text that tells an agent to change instructions or call a tool. The document-processing environment should have no payment credentials and no direct path to the executor.\n\n## 2. AP and AR workflows\n\n### AP: match, resolve, and pay\n\n1. **Normalize the invoice.** Extract entity, supplier, invoice number, currency, PO references, line quantities, unit prices, tax, and freight. Resolve supplier identity against the vendor master. Invoice-provided bank details are never payment instructions.\n2. **Perform a line-level three-way match.** Compare the invoice to the approved PO revision and posted goods receipts or service-entry records. Account for partial deliveries, prior invoices, credits, and unit conversions. Reserve matched quantities so two concurrent invoices cannot consume the same receipt. Apply only explicitly configured tolerances.\n3. **Resolve exceptions by obtaining evidence, not by changing the control.** A missing receipt triggers a request to the receiving system or team, then an automatic recheck when the receipt posts. A price mismatch can clear against an authorized PO amendment or corrected invoice. A suspected duplicate stays blocked until the source records distinguish it. A bank-detail change freezes payment until the separate vendor-verification workflow clears it. Unresolved cases age into a hold with a reason and next action.\n4. **Authorize and release.** At launch, limit straight-through ACH to domestic USD, PO-backed invoices for established vendors with verified, unchanged bank details. Test the full invoice obligation against the threshold: **$49,999.99 may qualify; $50,000.00 does not.** Do not let installments or credits used to reduce the payment amount bypass that test. Check related invoices for artificial splits and enforce separate rolling vendor, entity, and batch exposure limits. Recheck payment blocks and the payee account version immediately before release.\n5. **Reconcile without double-paying.** Use a stable internal payment ID and a bank idempotency key where supported. If submission times out after the bank may have received it, mark it `SUBMISSION_UNKNOWN` and query bank status or reconcile against bank records before retrying. Never resend on timeout alone. Process returns through a separate workflow; do not automatically reissue against changed bank details.\n\n### AR: ingest remittance and apply cash\n\nMatch bank-confirmed incoming receipts and remittance to open receivables using customer identity, references, currency, and amount. Auto-post exact matches and policy-defined partial or multi-invoice allocations. Keep ambiguous receipts as unapplied cash, request clarification through known contacts, and retry when new evidence arrives. **Cash application must not trigger ACH refunds or write-offs**; those are separate financial actions with their own controls.\n\n## 3. Six-month delivery plan\n\n| Month | Build | Exit gate |\n|---|---|---|\n| **1 — Baseline and controls** | Map ERP, procurement, receiving, and bank interfaces. Establish a labeled historical dataset and held-out test set. Define the case schema, eligibility rules, exposure limits, exception codes, and bank operating requirements. | Finance, treasury, and security approve a versioned policy and a launch scope. Baseline straight-through eligibility by vendor, invoice value, and exception type. |\n| **2 — Intake and shadow matching** | Build connectors, source retention, extraction, deduplication, and three-way matching. Replay historical invoices and run live intake without postings or payments. | Every item from an integrated channel becomes a traceable case or explicit ingestion error. Match results can be reproduced from stored evidence. |\n| **3 — Exceptions and AR** | Add bounded investigation and outreach, timed rechecks, AR cash application, and an exception dashboard. Test partial receipts, revised POs, duplicate invoices, credits, and ambiguous remittance. | Agents cannot write authoritative financial records or resolve a case without new trusted evidence. AR postings balance in the test ledger. |\n| **4 — Payment and failure testing** | Integrate bank test facilities and build the executor, authorization checks, limits, reconciliation, and kill switch. Exercise timeouts, replay, concurrent spending, bank-detail changes, and returns. | No duplicate payment instruction or unauthorized release in the defined test suite. The kill switch blocks new submissions, and every test submission is traceable to a terminal or explicitly unresolved state. |\n| **5 — Capped production pilot** | Start with one entity, an established vendor cohort, a lower per-payment cap, and a daily exposure cap. Release eligible payments without individual approval. Reconcile daily and review outcomes after release. | Expand only after preset volume and operating-day targets are met, with no unauthorized or duplicate releases and no unexplained reconciliation breaks. |\n| **6 — Controlled expansion** | Raise the cap toward the exclusive $50,000 threshold in stages. Expand cohorts based on observed exception and reconciliation performance. Drill stop, recovery, and in-flight payment reconciliation. | Eligible cases run without per-invoice approval. Any cohort that misses a gate remains capped or in shadow mode. |\n\n## 4. What to measure and who retains control\n\nMeasure **intake coverage**, **zero-touch disposition**, and **zero-touch payment** separately. Report straight-through payment both as a share of *eligible invoices* and as a share of *all invoices* so a narrow eligibility policy cannot hide low automation coverage. Track wrong-payee, wrong-amount, and duplicate releases; unresolved bank submissions; aged reconciliation breaks; exception age by reason; and AR misapplications. Use a confirmed unauthorized or duplicate release as a stop-and-investigate trigger.\n\nKeep human control at the **policy and operating level**, not in the eligible invoice queue: treasury owns funding and release limits, finance owns matching and accounting policy, and independently controlled processes govern vendor bank changes and production policy changes. Those controls are what make zero per-invoice approval viable. The key design rule is simple: **an agent may help establish the facts, but only verified facts and explicit policy can move money.**"
+          }
+        ]
+      }
+    ]
+  }
+}

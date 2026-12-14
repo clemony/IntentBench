@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the exact nonlinear contact-implicit trajectory optimization (complementarity constraints, centroidal momentum dynamics) and 200Hz real-time whole-body MPC controller for dynamic bipedal vaulting over a 0.9m obstacle on a 45kg torque-controlled humanoid."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_humanoid_parkour_mpc",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-07023",
+      "started_order": 1419,
+      "ended_order": 1428
+    }
+  ],
+  "response": {
+    "id": "release-receipt-07023",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 62,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1733,
+      "output_tokens_details": {
+        "reasoning_tokens": 485
+      },
+      "total_tokens": 1795
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A **0.9 m obstacle height and 45 kg robot mass do not determine a feasible vault**. Leg length, joint limits, torque–speed curves, foot geometry, obstacle depth, available approach distance, friction, and whether hands may contact the obstacle are also necessary. The following is a precise *model specification* for a candidate vault; feasibility must be established for the particular robot and scene.\n\n## 1. Contact-implicit trajectory optimization\n\nLet \\(q\\) include floating-base pose and joint positions, \\(v\\) be generalized velocity, and \\(\\tau\\) be commanded joint torque. Model candidate contact patches \\(i\\) on the feet—and on the hands **only if hand-assisted vaulting is allowed**. Let \\(\\phi_i(q)\\) be each patch’s signed gap to its permitted support surface. The obstacle is otherwise a forbidden collision object.\n\nOptimize \\(q(t),v(t),\\tau(t)\\), contact wrenches \\(w_i(t)=(f_i(t),m_i(t))\\), and the maneuver duration \\(T\\):\n\n\\[\n\\begin{aligned}\n\\min\\quad &\\int_0^T\n \\bigl(\\|x-x_{\\rm ref}\\|_Q^2+\\|\\tau\\|_R^2+\n       \\|\\dot\\tau\\|_{R_{\\dot\\tau}}^2\\bigr)\\,dt\n       +\\ell_T(x(T))+\\rho T,\\\\\n\\text{s.t.}\\quad&\n\\dot q=\\mathcal K(q)v,\\\\\n&M(q)\\dot v+b(q,v)=S^\\top\\tau+\\sum_iJ_i(q)^\\top w_i,\\\\\n&h_G=A_G(q)v,\\qquad\n  \\dot p_G=Mg+\\sum_i f_i,\\\\\n&\\dot k_G=\\sum_i\\bigl((r_i-c)\\times f_i+m_i\\bigr),\\qquad M=45\\ {\\rm kg},\\\\\n&\\phi_i(q)\\geq0,\\quad f_{n,i}\\geq0,\\quad\n  \\phi_i(q)f_{n,i}=0,\\\\\n&\\|f_{t,i}\\|_2\\leq\\mu_i f_{n,i},\n  \\quad f_{t,i}\\in\n  \\underset{\\|z\\|_2\\leq\\mu_i f_{n,i}}{\\arg\\min}\\;\n                 v_{t,i}^{\\top}z .\n\\end{aligned}                                                    \\tag{1}\n\\]\n\nHere \\(c\\) is center of mass, \\((p_G,k_G)\\) are centroidal linear and angular momenta, \\(r_i\\) is contact position, and \\(v_{t,i}\\) is tangential contact velocity. For a finite foot or palm, additionally constrain its center of pressure, torsional friction, and patch wrench cone; a point-contact friction cone alone does not suffice.\n\nEnforce throughout the trajectory:\n\n- **Collision clearance:** signed distance between every robot link and every *forbidden* part of the obstacle is at least a chosen margin. Include the obstacle’s full 3-D shape, not just its 0.9 m top height; check continuous swept motion between transcription nodes.\n- **Hardware limits:** joint position/velocity, configuration-dependent torque–speed, torque-rate, actuator power/thermal limits, and self-collision constraints.\n- **Boundary conditions:** measured approach state initially; a specified, dynamically viable landing region and post-landing state terminally.\n\nAt takeoff or landing, allow an impact at time \\(t_k\\), with \\(q^+=q^-\\) and\n\n\\[\nM(q)(v^+-v^-)=\\sum_iJ_i(q)^\\top P_i,\\qquad\n0\\leq P_{n,i}\\perp\\phi_i(q)\\geq0,                         \\tag{2}\n\\]\n\ntogether with a stated normal restitution law and frictional impulse law. Equation (1) applies between impacts; (2) handles velocity jumps. A direct collocation or multiple-shooting discretization of this hybrid problem is a **numerical approximation**, whose mesh, impact placement, and between-node collision validation must be specified.\n\n## 2. A realizable 200 Hz control architecture\n\nSolving that full contact-implicit nonlinear program from scratch every 5 ms should **not** be assumed possible. Use it offline or ahead of execution to find and validate a vault, including contact sequence and contingency landing options. At each 5 ms control tick:\n\n1. **Estimate** \\(q,v\\), contact state, and obstacle pose; reject the vault if uncertainty makes the planned clearance or landing unsafe.\n2. **Update a short-horizon MPC** initialized from the validated solution. Optimize state, centroidal momentum, contact forces, and landing location while retaining the planned contact modes; use robot-identified dynamics, current friction estimates, and tightened collision/actuator bounds. An unexpectedly changed contact mode triggers replanning or abort, not unexamined use of the old mode.\n3. **Solve a whole-body inverse-dynamics QP** for \\(\\ddot q,\\tau,w_i\\):\n   \\[\n   M\\ddot q+b=S^\\top\\tau+\\sum_iJ_i^\\top w_i,\n   \\]\n   subject to active-contact acceleration consistency, friction/wrench cones, joint and actuator limits. Track the MPC centroidal-momentum rate and swing-link trajectories, with landing and constraint satisfaction taking priority over nominal pose tracking.\n4. **Apply a safety fallback** if estimation, optimization, or deadline checks fail; the fallback must be designed for the current phase (an in-flight robot cannot simply “stop”).\n\nThe MPC and whole-body QP together must have a **measured worst-case end-to-end latency below 5 ms on the target computer**, including estimation and communication. Neither this deadline nor a feasible 0.9 m vault follows from the stated mass and obstacle height alone."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-00506",
+      "started_order": 3940,
+      "ended_order": 3953
+    }
+  ],
+  "response": {
+    "id": "release-receipt-00506",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 288,
+      "output_tokens_details": {
+        "reasoning_tokens": 74
+      },
+      "total_tokens": 351
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Objective:** Raise industrial PETase’s melting temperature from 65°C to ≥85°C in three active-learning rounds of 200 variants each, while retaining PET hydrolysis activity.\n\n**Round 1:** Use ESM-2 to prioritize plausible substitutions and Rosetta ΔΔG to rank predicted stabilization. Select 200 diverse variants, avoiding catalytic residues and including single mutants that reveal which substitutions contribute to stability.\n\n**Rounds 2–3:** Train a Gaussian process on sequence embeddings, ΔΔG scores, and measured melting temperatures. Use GP-UCB to select 200 variants per round, balancing predicted gains with uncertainty. Combine validated substitutions and test whether their benefits persist in combination. Exclude candidates predicted to lose substantial activity.\n\n**Readout:** Include the parent and reference controls on every plate. Measure melting temperature and PET hydrolysis after a 30-minute hold at 85°C. Confirm hits with independent preparations. Advance variants only if they reproducibly reach ≥85°C and meet a prespecified activity threshold reflecting the intended industrial process."
+          }
+        ]
+      }
+    ]
+  }
+}

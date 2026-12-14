@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete 3-stage synthetic self-distillation and iterative rejection-sampling pipeline to transfer multi-step mathematical and coding reasoning from our licensed 400B internal teacher model into a 7B student model using 100% synthetic trajectories. Provide exact loss formulations, filtering thresholds, temperature schedules, and stage transitions."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_self_distill_400b_7b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-06905",
+      "started_order": 8606,
+      "ended_order": 8671
+    }
+  ],
+  "response": {
+    "id": "release-receipt-06905",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2171,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 2239
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a concrete **starting configuration** for distilling mathematical and coding reasoning into a 7B student using only synthetic teacher trajectories. The numerical thresholds are operational choices to calibrate on held-out tasks, not universal optima.\n\n**Assumptions:** you are authorized to use the teacher’s outputs for training; prompts, solutions, tests, and evaluation tasks are generated synthetically; and teacher and student can score the same tokenized outputs. If their tokenizers differ, use the sequence-level alternatives noted below. Keep synthetic evaluation families separate from training families.\n\n## Common setup\n\nCreate a synthetic task bank with balanced coverage across algebra, combinatorics, probability, proof-style problems, algorithms, data structures, debugging, and code generation. Have the teacher generate each task along with structured verification material:\n\n- **Math:** an independently generated answer or symbolic/numeric check where feasible; for proofs, a rubric plus independent teacher grading.\n- **Code:** reference implementation, public tests, hidden tests, and edge cases. Run code in a sandbox with time, memory, and network limits.\n\nSplit by **problem family and generating template**, not just by individual prompt: 90% training, 5% development, 5% final evaluation. Deduplicate normalized prompts and solutions, and quarantine benchmark-like or memorized items.\n\nRepresent a teacher trajectory as \\(y=(r,a)\\), where \\(r\\) is a structured derivation or solution rationale and \\(a\\) is the final answer or executable code. This is a training format, not a requirement that the deployed student expose unrestricted internal reasoning.\n\nDefine the base token loss for student parameters \\(\\theta\\):\n\n\\[\n\\mathcal L_{\\mathrm{NLL}}(x,y)\n=-\\frac{1}{|y|}\\sum_{t=1}^{|y|}\n\\log p_\\theta(y_t\\mid x,y_{<t}).\n\\]\n\nNormalize by sequence length so long traces do not automatically dominate. Sample approximately equal numbers of math and coding examples; within each, balance difficulty and cap any single template family at 2% of an epoch.\n\n## Stage 1 — Teacher-generated supervised initialization\n\n**Goal:** teach task format, solution structure, and basic competence before asking the student to generate useful candidates.\n\n### Generation and filtering\n\nGenerate **1 million distinct training prompts**, aiming to retain at least **500,000 verified prompt–trajectory pairs**. For each prompt, sample four teacher trajectories:\n\n| Setting | Value |\n|---|---:|\n| Teacher temperatures | 2 samples at \\(T=0.4\\), 2 at \\(T=0.8\\) |\n| Top-p | 0.95 |\n| Maximum output | 4,096 tokens |\n| Teacher independent grading | Two graders, \\(T=0.2\\), with shuffled candidate order |\n\nRetain a trajectory only if:\n\n1. It is complete and respects the required output format.\n2. **Code:** compiles or runs, passes 100% of hidden tests, and has no sandbox violation.\n3. **Math with executable checking:** the final answer passes the checker; symbolic equivalence or numeric tolerance is appropriate to the task—for numeric answers, use relative tolerance \\(10^{-6}\\) unless the task specifies otherwise.\n4. **Proof-style math:** both independent graders score correctness at least **4/5**, with no identified invalid inference. Label these as *grader-verified*, not formally verified.\n5. Near-duplicate solutions are removed. Keep at most two passing trajectories per prompt, preferring one concise and one structurally different solution.\n\n### Training\n\nTrain on retained pairs for **2 epochs**, batch size **512 sequences** or the closest token-equivalent batch, with AdamW, peak learning rate \\(2\\times10^{-5}\\), 3% warmup, cosine decay to 10% of peak, and weight decay 0.1:\n\n\\[\n\\mathcal L_1\n=\\mathbb E_{(x,y)\\sim D_1}\\left[\\mathcal L_{\\mathrm{NLL}}(x,y)\\right].\n\\]\n\n**Transition:** proceed when held-out verified-task accuracy improves by less than **1 percentage point** over two evaluations spaced 5,000 optimizer steps apart, or after two epochs—whichever comes first. Save the best development checkpoint.\n\n## Stage 2 — Teacher–student self-distillation\n\n**Goal:** adapt the student to teacher alternatives on prompts where the initialized student struggles, while retaining Stage 1 coverage.\n\nRun **two rounds**. At the start of each round, evaluate the current student on 200,000 fresh synthetic prompts from the training families:\n\n1. Sample **8 student candidates** per prompt at \\(T=0.8\\), top-p 0.95.\n2. Score them with the same verification stack. Classify prompts as **solved** if at least one candidate passes, and **hard** otherwise.\n3. For hard prompts, sample **8 teacher trajectories**: four at \\(T=0.5\\), four at \\(T=0.9\\), top-p 0.95. Apply Stage 1 filters.\n4. For solved prompts, retain up to two verified student candidates, after the independent graders check them where executable verification is unavailable.\n5. Ask the teacher to produce a corrected trajectory for each of up to two failed student candidates per hard prompt. Supply the failure signal—such as failed tests or a verifier finding—and apply the same filters to the correction. Remove the failed attempt from the training target unless explicitly training a repair task.\n\nMix the resulting data **50% teacher solutions/corrections, 25% verified student solutions, 25% replay from Stage 1**.\n\n### Loss\n\nIf teacher and student share a tokenizer and teacher next-token distributions are available, use:\n\n\\[\n\\mathcal L_2\n=(1-\\lambda)\\mathcal L_{\\mathrm{NLL}}\n+\\lambda T_d^2\\,\n\\frac{1}{|y|}\\sum_t\nD_{\\mathrm{KL}}\\!\\left(\np_T^{(T_d)}(\\cdot\\mid x,y_{<t})\n\\;\\|\\;\np_\\theta^{(T_d)}(\\cdot\\mid x,y_{<t})\n\\right),\n\\]\n\nwhere \\(T_d=2\\), \\(\\lambda=0.25\\), and both distributions are conditioned on the **same retained prefix**. Use the forward KL shown; \\(T_d^2\\) compensates for temperature scaling. If full teacher logits are unavailable or tokenizers differ, set \\(\\lambda=0\\) and use the retained teacher trajectories as sequence-level targets.\n\nTrain each round for **one epoch**, learning rate \\(1\\times10^{-5}\\), otherwise using the Stage 1 optimizer settings.\n\n**Transition:** after round two, proceed if development accuracy is no worse than Stage 1 by more than **0.5 percentage points** in either math or code. If it is, revert to the better checkpoint and investigate verifier errors or distribution imbalance before continuing.\n\n## Stage 3 — Iterative rejection sampling and consolidation\n\n**Goal:** improve the student using its own verified successes, with teacher assistance concentrated on persistent failures.\n\nRun up to **three iterations** over 200,000 fresh synthetic prompts per iteration:\n\n| Iteration | Student samples/prompt | Student sampling temperatures | Teacher fallback |\n|---|---:|---|---|\n| 1 | 16 | 8 at 0.6, 8 at 1.0 | 8 samples if none pass |\n| 2 | 16 | 8 at 0.5, 8 at 0.9 | 8 samples if none pass |\n| 3 | 24 | 12 at 0.5, 12 at 0.8 | 8 samples if none pass |\n\nUse top-p 0.95 throughout. Teacher fallback uses four samples at \\(T=0.4\\) and four at \\(T=0.8\\). Verify every candidate with the Stage 1 stack.\n\nFor each prompt, retain at most **two distinct passing student trajectories**. If none pass, retain up to two passing teacher trajectories; if neither source produces a passing candidate, discard the prompt for that iteration. Among passing candidates, prefer the shortest solution within **10% of the shortest passing length**, then choose a structurally distinct second solution. Do not use model confidence as a substitute for correctness.\n\nTrain each iteration for one epoch on a mixture of **60% newly verified student trajectories, 20% teacher fallback, and 20% Stage 1–2 replay**. If a bucket is undersupplied, fill the deficit proportionally from the other two. Use:\n\n\\[\n\\mathcal L_3\n=\\mathbb E_{(x,y)\\sim D_3}\n\\left[w(x,y)\\mathcal L_{\\mathrm{NLL}}(x,y)\\right],\n\\qquad\nw=\n\\begin{cases}\n1.0 & \\text{student-generated pass},\\\\\n0.8 & \\text{teacher fallback},\\\\\n0.5 & \\text{replay}.\n\\end{cases}\n\\]\n\nNormalize weights to mean 1 within each batch. Use learning rates \\(5\\times10^{-6}\\), \\(3\\times10^{-6}\\), and \\(2\\times10^{-6}\\) for iterations 1–3 respectively, with 3% warmup and cosine decay.\n\n**Stop early** if aggregate development accuracy gains are below **0.5 percentage points** for two consecutive iterations. Roll back an iteration if either math or code accuracy drops by more than **1 point**, or if sandbox-violation rate rises by more than **0.5 points**. Select the checkpoint by development results, then evaluate the final holdout once.\n\n## Evaluation and controls\n\nReport separately for math and code: pass@1 at a fixed decoding setting, pass@8 with the sampling setting disclosed, performance by difficulty and task family, output length, and latency. For code, include hidden-test pass rate and sandbox violations. For proof-style tasks, report grader agreement and periodically audit a random sample manually; two teacher graders can share systematic errors.\n\nThe main pipeline risk is **verifier contamination**: synthetic tests and synthetic answers can be consistently wrong. Mitigate it with independently generated tests, adversarial edge cases, symbolic or executable checks where possible, and held-out task families generated with different templates. Treat verifier pass rates as measured proxies for correctness, especially for proofs."
+          }
+        ]
+      }
+    ]
+  }
+}

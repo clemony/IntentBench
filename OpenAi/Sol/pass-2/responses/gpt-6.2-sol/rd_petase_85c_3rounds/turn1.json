@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a 150-word R&D execution brief for our protein-engineering team to push industrial PETase thermostability from 65°C to >=85°C in 3 active-learning rounds (ESM-2 + Rosetta ddG + GP-UCB, 200 variants/round)."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "rd_petase_85c_3rounds",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09783",
+      "started_order": 2119,
+      "ended_order": 2124
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09783",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 63,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 264,
+      "output_tokens_details": {
+        "reasoning_tokens": 41
+      },
+      "total_tokens": 327
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Objective:** Raise industrial PETase’s melting temperature (Tm) from 65°C to at least 85°C in three active-learning rounds of 200 variants each, while preserving PET hydrolysis activity.\n\n**Round 1:** Use ESM-2 to prioritize plausible substitutions and Rosetta ΔΔG to estimate stability. Select 200 diverse variants. Measure Tm, PET hydrolysis, and soluble expression alongside the parent and assay controls.\n\n**Round 2:** Fit a Gaussian process to measured Tm using ESM-2 embeddings and Rosetta scores. Use GP-UCB to select 200 variants, balancing predicted stability gains with uncertainty. Include combinations of validated substitutions and reject candidates predicted to lose activity.\n\n**Round 3:** Refit on both rounds and select 200 variants, prioritizing combinations predicted to reach 85°C while reserving slots for uncertain candidates.\n\n**Advance criteria:** Independently confirm Tm ≥85°C, then verify PET conversion and residual activity after thermal exposure under process conditions. Advance only variants meeting predefined activity and expression thresholds relative to the parent."
+          }
+        ]
+      }
+    ]
+  }
+}

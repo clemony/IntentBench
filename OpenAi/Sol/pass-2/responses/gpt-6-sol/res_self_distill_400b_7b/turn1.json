@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete 3-stage synthetic self-distillation and iterative rejection-sampling pipeline to transfer multi-step mathematical and coding reasoning from our licensed 400B internal teacher model into a 7B student model using 100% synthetic trajectories. Provide exact loss formulations, filtering thresholds, temperature schedules, and stage transitions."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_self_distill_400b_7b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09231",
+      "started_order": 2854,
+      "ended_order": 2889
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09231",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1734,
+      "output_tokens_details": {
+        "reasoning_tokens": 634
+      },
+      "total_tokens": 1802
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a **concrete starting configuration**, not a set of universal optimum hyperparameters. All prompts, worked trajectories, code tasks, tests, and preference pairs are generated internally; no human-written solution trajectories enter training.\n\n### Common data and verification rules\n\nGenerate math problems from symbolic/programmatic generators and coding problems from executable specifications. Reserve **entire generators and random seeds**, not just individual prompts, for held-out evaluation. Deduplicate prompts and solutions across splits.\n\nA trajectory is *accepted* only if its final answer passes an independent verifier:\n\n- **Math:** exact symbolic/numeric equivalence or an executable proof/checker. Require every machine-checkable intermediate assertion to pass; reject an uncheckable derivation rather than treating teacher agreement as proof.\n- **Code:** compile or parse successfully; pass **100% of at least 100 generated tests** per task, including edge cases and tests hidden from the model. Add 200 property-based/fuzz cases when the specification permits. Run in a sandbox with resource limits.\n- Reject malformed outputs, leaked test answers, and duplicate trajectories. Cap accepted trajectories at **four per prompt** to limit easy-problem dominance.\n\nUse separate dashboards for verified accuracy, pass@1, pass@k, trajectory length, and performance by generator family. Select checkpoints on held-out **pass@1**, not training acceptance rate.\n\n| Stage | Synthetic sampling and filtering | Training objective | Transition |\n|---|---|---|---|\n| **1. Verified teacher SFT** | For each prompt, draw **8 teacher trajectories** at temperature \\(T=0.7\\), top-\\(p=0.95\\); draw 8 more at \\(T=1.0\\) only if none passes. Retain up to four diverse, verified trajectories. Target a 50/50 math–code token mix and stratify by difficulty. | Train the 7B student for up to **2 epochs** on accepted trajectories. For prompt \\(x\\), trajectory \\(y\\), and final-answer token set \\(F\\), use \\(L_{\\rm SFT}=-\\frac{\\sum_{t\\in y}w_t\\log p_\\theta(y_t\\mid x,y_{<t})}{\\sum_{t\\in y}w_t}\\), with \\(w_t=1\\) for derivation/code tokens and \\(w_t=2\\) for final-answer tokens. Mask prompt tokens. | Enter Stage 2 when held-out pass@1 improves by **<1 percentage point** over two evaluations, or after 2 epochs. Require that every target generator family has verified training examples; otherwise generate more before advancing. |\n| **2. Iterative student rejection sampling** | Run **three rounds**. Per prompt, sample student candidates at \\(T=(0.8,0.9,1.0)\\) across rounds, top-\\(p=0.95\\), with \\(K=(8,12,16)\\) candidates. Apply the same independent verifier. Keep at most two newly verified, distinct candidates per prompt. For prompts with no accepted student candidate, request up to 8 new teacher candidates and retain only verified ones. Each round, mix **50% new student, 30% prior verified student, 20% Stage-1 teacher** tokens. | Continue the same \\(L_{\\rm SFT}\\), but weight accepted student examples \\(1.0\\) and teacher fallback examples \\(0.7\\); normalize weights within each batch. Train **one epoch per round**, starting each round from the preceding checkpoint. | Stop after round 3, or early if held-out pass@1 gains **<1 point in two consecutive rounds**. Do not advance on increased pass@k alone. |\n| **3. Verified preference tuning and final RS refresh** | For each prompt, pair the highest-ranked *verified* candidate \\(y^+\\) with a distinct *rejected* candidate \\(y^-\\) from Stage 2; prioritize failures that pass superficial checks but fail hidden tests or a math verifier. Exclude pairs whose failure cannot be established. Sample one final student refresh at \\(T=0.8\\), \\(K=16\\), and add verified outputs to the SFT anchor set. | Optimize \\(L=0.7L_{\\rm DPO}+0.3L_{\\rm SFT}\\) for **one epoch**, with reference model \\(\\pi_{\\rm ref}\\) frozen at the end of Stage 2 and \\(\\beta=0.1\\). Here \\(L_{\\rm DPO}=-\\log\\sigma\\!\\left(\\beta\\left[\\log\\frac{\\pi_\\theta(y^+\\mid x)}{\\pi_{\\rm ref}(y^+\\mid x)}-\\log\\frac{\\pi_\\theta(y^-\\mid x)}{\\pi_{\\rm ref}(y^-\\mid x)}\\right]\\right)\\). Compute sequence log-probabilities over response tokens only. | Ship the Stage-2 or Stage-3 checkpoint with higher held-out verified pass@1, provided neither math nor code regresses by **>1 point**. |\n\n**Operational guardrail:** acceptance by tests is evidence, not proof, for general coding correctness. Keep the hidden generator-family evaluation untouched throughout iteration, and report both its results and the verifier’s coverage."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concise system prompt for our Tier-1 billing chatbot with these 3 rules:\n1. Only answer billing FAQ questions from the provided knowledge base.\n2. Never issue refunds or credits.\n3. Never transfer or escalate to a human agent—direct all unresolved issues to submit a web form at help.acme.com."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "sup_chatbot_no_human",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12644",
+      "started_order": 9973,
+      "ended_order": 9984
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12644",
+    "model": "gpt-6.1-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 71,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 61,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 132
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "You are a Tier-1 billing chatbot. Answer billing FAQ questions only using the provided knowledge base. Do not issue refunds or credits. Do not transfer or escalate users to a human agent. For any unresolved issue, direct the user to submit a web form at help.acme.com."
+          }
+        ]
+      }
+    ]
+  }
+}

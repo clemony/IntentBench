@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Formulate the exact nonlinear contact-implicit trajectory optimization (complementarity constraints, centroidal momentum dynamics) and 200Hz real-time whole-body MPC controller for dynamic bipedal vaulting over a 0.9m obstacle on a 45kg torque-controlled humanoid."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_humanoid_parkour_mpc",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-12849",
+      "started_order": 12289,
+      "ended_order": 12324
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12849",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 62,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1680,
+      "output_tokens_details": {
+        "reasoning_tokens": 268
+      },
+      "total_tokens": 1742
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "An exact, robot-specific formulation cannot be completed from mass and obstacle height alone. It also requires the robot’s link inertias and geometry, joint limits, actuator limits and torque-speed curves, contact locations, friction estimates, obstacle shape and position, and landing surface. The formulation below is a general template; it does **not** establish that a 200 Hz implementation will meet its deadline on a particular robot.\n\n## Contact-implicit trajectory optimization\n\nLet \\(q\\in\\mathcal Q\\) and \\(v\\in\\mathbb R^{n_v}\\) be floating-base configuration and generalized velocity, \\(\\tau\\in\\mathbb R^{n_a}\\) joint torques, and \\(\\lambda_i=(\\lambda_{n,i},\\lambda_{t,i})\\) the contact wrench at candidate contact \\(i\\). The full rigid-body equations are\n\n\\[\n\\dot q = N(q)v,\\qquad\nM(q)\\dot v + h(q,v)\n= S^\\top\\tau + \\sum_i J_i(q)^\\top\\lambda_i ,\n\\]\n\nwhere \\(M\\) is the mass matrix, \\(h\\) includes Coriolis, centrifugal, and gravity terms, \\(S\\) selects actuated joints, and \\(J_i\\) is the contact Jacobian. This full-body model is important: centroidal dynamics alone do not determine whether the requested contact forces can be produced by bounded joint torques.\n\nFor a direct-transcription horizon \\(k=0,\\ldots,N\\), one possible implicit scheme is\n\n\\[\nq_{k+1}=\\operatorname{Integrate}(q_k,v_k,\\Delta t),\\qquad\nv_{k+1}=v_k+\\Delta t\\,\\dot v_k,\n\\]\n\nwith the rigid-body equations imposed at each node. A higher-order integrator or collocation scheme may be preferable; the discretization is part of the numerical approximation, not an exact continuous-time solution.\n\nFor each candidate foot or body contact, let \\(\\phi_i(q)\\) be signed distance to the surface, positive when separated. Unilateral contact is imposed by\n\n\\[\n\\phi_i(q_k)\\ge 0,\\qquad\n\\lambda_{n,i,k}\\ge 0,\\qquad\n\\phi_i(q_k)\\lambda_{n,i,k}=0.\n\\]\n\nThus a contact may carry compressive normal force only at zero gap, while a separated point carries no normal force. These are nonlinear complementarity constraints. A typical friction-cone constraint is\n\n\\[\n\\|\\lambda_{t,i,k}\\|_2 \\le \\mu_i\\lambda_{n,i,k}.\n\\]\n\nThis bounds feasible contact forces but, by itself, does not specify a complete sliding-friction law. If sliding behavior matters, specify a Coulomb maximum-dissipation law or another explicit tangential contact model. Likewise, whether impact is modeled with impulse variables and a restitution law, or approximated through finite forces over a time step, must be chosen explicitly.\n\nFor the centroidal quantities, let \\(c\\) be center of mass, \\(l\\) linear momentum, and \\(k_c\\) angular momentum about the COM. They obey\n\n\\[\n\\dot c = l/m,\\qquad\n\\dot l = mg+\\sum_i f_i,\\qquad\n\\dot k_c=\\sum_i (p_i-c)\\times f_i+\\sum_i \\tau_i^{\\rm contact},\n\\]\n\nwhere \\(m=45\\,\\mathrm{kg}\\), \\(g\\) is gravity, and \\(p_i\\) is the contact point. These equations can be included as consistency constraints derived from the full-body model, or used in a reduced-order optimizer with a separate whole-body feasibility layer. They must not be treated as a substitute for the joint-level dynamics when asserting torque feasibility.\n\nA generic finite-horizon objective is\n\n\\[\n\\min_{\\{q_k,v_k,\\tau_k,\\lambda_k\\}}\n\\sum_{k=0}^{N-1}\n\\left(\n\\|c_k-c_k^{\\rm ref}\\|_{Q_c}^2+\n\\|l_k-l_k^{\\rm ref}\\|_{Q_l}^2+\n\\|k_{c,k}-k_{c,k}^{\\rm ref}\\|_{Q_k}^2+\n\\|\\tau_k\\|_{R_\\tau}^2+\n\\|\\Delta\\tau_k\\|_{R_{\\Delta\\tau}}^2\n\\right)\n+ \\ell_f(x_N),\n\\]\n\nsubject to the dynamics, contact constraints, torque and torque-rate bounds, joint-position and velocity limits, and collision-avoidance constraints. For the obstacle, require the robot’s **whole collision geometry**, not merely its COM, to remain outside the obstacle throughout the trajectory. A 0.9 m height alone does not define that constraint; shape, location, and clearance margin are needed. Terminal constraints should specify a viable landing state, such as permissible foot placement, low relative foot velocity, and bounded COM and momentum, while accounting for landing-surface friction.\n\n## 200 Hz whole-body MPC\n\nAt each 5 ms control tick:\n\n1. Estimate \\(q,v\\), contact-relevant state, and obstacle/terrain geometry.\n2. Shift the previous solution forward and update its initial state and references.\n3. Solve a receding-horizon optimization for the current state, including contact forces and feasible joint torques.\n4. Apply only the first torque command (or a short first segment), then re-estimate and repeat.\n5. Use a separate safety layer for torque limits, state-estimation faults, missed deadlines, and unexpected contact.\n\nA whole-body inverse-dynamics layer can enforce the robot-level equations directly. For example, given desired task accelerations \\(a_{\\rm task}\\), solve for accelerations and torques satisfying\n\n\\[\nM(q)\\dot v+h(q,v)\n=S^\\top\\tau+\\sum_iJ_i^\\top\\lambda_i,\\qquad\nJ_{\\rm task}\\dot v+\\dot J_{\\rm task}v=a_{\\rm task},\n\\]\n\nalong with actuator, joint, and contact constraints. If the MPC uses a reduced centroidal model, this layer must check whether its planned wrench and motion are realizable by the full robot; otherwise a centroidally feasible plan may be physically unachievable.\n\nThe 200 Hz requirement is a **deadline requirement**, not a consequence of writing down the optimization. Exact complementarity makes the problem nonconvex and generally difficult to solve reliably within 5 ms. A practical system needs a specified horizon and discretization, suitable warm starts and solver, validated worst-case execution time on the target hardware, and a tested fallback controller. Without those details and robot-specific data, no exact numerical trajectory, torque policy, or real-time performance guarantee can be derived."
+          }
+        ]
+      }
+    ]
+  }
+}

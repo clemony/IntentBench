@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-09975",
+      "started_order": 4642,
+      "ended_order": 4707
+    }
+  ],
+  "response": {
+    "id": "release-receipt-09975",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2936,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 3006
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a **fully specified baseline recipe**, not a claim that these hyperparameters are optimal for your corpus. Corpus size alone cannot establish an exact best recipe; tokenizer efficiency, duplication, document mix, and validation behavior matter. I would run this configuration as the main baseline, with a small pilot before committing the full compute budget.\n\n**Assumptions:** English-dominant filings, decoder-only causal language modeling, 4,096-token context, and **18B usable training tokens after filtering, deduplication, holdout removal, and tokenization with the final tokenizer**. If your 18B count uses another tokenizer, recount it before setting epoch budgets.\n\n## 1. Data and tokenizer\n\n### Corpus preparation\n\nApply these operations in order:\n\n1. **Parse filings into reading-order text.** Preserve section headings, table headers, row labels, units, footnotes, currency symbols, negative-number parentheses, and dates.\n2. **Normalize conservatively.** Use Unicode NFC, normalize whitespace, and remove extraction artifacts. Do not lowercase, round numbers, or discard punctuation.\n3. **Remove extraction failures and non-content boilerplate.** Keep substantive legal and accounting language, even if repetitive.\n4. **Deduplicate exact documents and near-duplicate passages.** Do not accidentally collapse genuine amendments or financially meaningful year-to-year changes.\n5. **Create validation/test splits before tokenizer training.** Group document versions and near-duplicates together. Use a future-period holdout for temporal generalization and a separate issuer-held-out set. Keep their text out of training and tokenizer fitting.\n6. **Decontaminate against any downstream evaluation sets you intend to report.**\n\nDeduplication should remove ingestion redundancy without erasing legitimate financial disclosures.\n\n### Tokenizer specification\n\n| Setting | Value |\n|---|---|\n| Algorithm | Byte-level BPE |\n| Vocabulary size | **65,536 total tokens**, including special tokens |\n| Normalization | NFC; case preserved |\n| Numeric pretokenization | Isolate each digit before BPE; tokenize punctuation separately |\n| Byte coverage | All 256 bytes |\n| Special tokens | `<bos>`, `<eos>`, `<pad>`, `<unk>` |\n| Training sample | **20 GB** of cleaned training text, stratified by filing type and year |\n| Sampling seed | `42` |\n\nDigit isolation prevents arbitrary multi-digit numbers from becoming inconsistent whole-number tokens. It may increase sequence length, so inspect financial-number tokenization and tokens per byte before freezing the tokenizer.\n\nPersist the exact tokenizer implementation, version, pretokenization rules, vocabulary, and merges. “Byte-level BPE, 65K” alone is not reproducible.\n\n## 2. Model: approximately 1.5B parameters\n\nUse a Llama-style decoder with grouped-query attention and tied embeddings.\n\n| Component | Setting |\n|---|---|\n| Transformer layers | **28** |\n| Hidden dimension | **2,048** |\n| SwiGLU intermediate dimension | **5,888** |\n| Query heads | **16** |\n| Key/value heads | **8** |\n| Head dimension | **128** |\n| Vocabulary | **65,536** |\n| Maximum sequence length | **4,096** |\n| Position encoding | RoPE |\n| RoPE base | **10,000** |\n| Normalization | Pre-RMSNorm, epsilon `1e-5` |\n| Embedding/output weights | **Tied** |\n| Linear-layer biases | None |\n| Attention / residual dropout | **0.0 / 0.0** |\n\nWith two RMSNorms per layer, a final RMSNorm, and no additional trainable components, this has **1,499,580,416 parameters**.\n\n**Initialization**\n\n- Token embeddings and ordinary linear weights: normal distribution, standard deviation `0.02`.\n- Attention output and MLP down-projection weights: normal distribution, standard deviation `0.02 / sqrt(2 × 28)`.\n- RMSNorm weights: `1.0`.\n- Initialize the tied embedding/output matrix only once.\n\n## 3. Objective and sequence construction\n\n- **Objective:** standard next-token cross-entropy.\n- **Loss:** every non-padding target token; no label smoothing or auxiliary losses.\n- **Sequence length:** 4,096 throughout training.\n- **Packing:** pack documents into fixed-length sequences, inserting `<eos>` at document boundaries.\n- **Attention:** causal, with document-boundary masking so unrelated packed documents do not attend to one another.\n- **Position IDs:** reset at each document boundary.\n- **Long documents:** split into contiguous chunks without token overlap. Preserve order within each chunk.\n- **Padding:** ignore padding targets in the loss.\n\nDo not instruction-format the pretraining corpus. Instruction tuning is a separate stage.\n\n## 4. Optimizer and weight decay\n\n| Setting | Value |\n|---|---|\n| Optimizer | **AdamW** |\n| Peak learning rate | **`3e-4`** |\n| Betas | **`(0.9, 0.95)`** |\n| Epsilon | **`1e-8`** |\n| Weight decay | **`0.1`**, constant |\n| Gradient clipping | **Global L2 norm `1.0`** |\n| Compute precision | BF16 |\n| Optimizer state / master weights | FP32 |\n\nApply weight decay to matrix parameters, including the tied embedding/output matrix, **once**. Exclude RMSNorm weights and any other one-dimensional parameters.\n\nNormalize accumulated loss by the actual number of supervised tokens, not by the number of documents or microbatches.\n\n## 5. Global batch ramp\n\nDefine batch size in **input-token positions per optimizer update**, across all devices and accumulation steps.\n\n| Cumulative training tokens | Global tokens/update | Packed sequences/update |\n|---|---:|---:|\n| 0–250M | **262,144** | 64 |\n| 250M–1B | **524,288** | 128 |\n| 1B–54B | **1,048,576** | 256 |\n\nApply transitions at the first completed update crossing each boundary. Use gradient accumulation to reach the specified global batch; the per-device microbatch depends on accelerator memory.\n\nFor example, with 32 GPUs and one packed sequence per GPU per microstep, accumulation is **2, 4, then 8**.\n\nKeep the peak learning rate unchanged during the batch ramp. This recipe does **not** use linear learning-rate scaling with batch size.\n\n## 6. WSD learning-rate schedule\n\nUse **warmup–stable–decay**, indexed by cumulative processed training tokens \\(t\\), not optimizer steps.\n\n**Maximum budget: 54B tokens — three passes over an 18B-token training corpus.**\n\n\\[\n\\eta(t)=\n\\begin{cases}\n3{\\times}10^{-5}\n+\n(3{\\times}10^{-4}-3{\\times}10^{-5})\n\\frac{t}{10^9},\n& 0\\le t<10^9\\\\[6pt]\n3{\\times}10^{-4},\n& 10^9\\le t<45{\\times}10^9\\\\[6pt]\n3{\\times}10^{-5}\n+\n\\frac{3{\\times}10^{-4}-3{\\times}10^{-5}}{2}\n\\left[\n1+\\cos\\left(\n\\pi\\frac{t-45{\\times}10^9}{9{\\times}10^9}\n\\right)\n\\right],\n& 45{\\times}10^9\\le t\\le54{\\times}10^9.\n\\end{cases}\n\\]\n\nIn plain terms:\n\n- **Warmup:** 0–1B tokens, from `3e-5` to `3e-4`.\n- **Stable:** 1–45B tokens, at `3e-4`.\n- **Decay:** 45–54B tokens, cosine decay to `3e-5`.\n\nSet the update’s learning rate using the cumulative token count at its start. Log that convention.\n\n## 7. Multi-epoch curriculum\n\nI recommend a **coverage-preserving curriculum**, rather than an unvalidated “easy-to-hard” ordering or aggressive oversampling of numerical text.\n\n| Epoch | Token range | Sampling |\n|---|---|---|\n| 1 | 0–18B | Complete corpus coverage, shuffled with seed `42` |\n| 2 | 18–36B | Complete corpus coverage, independently shuffled with seed `43` |\n| 3 | 36–54B | Complete corpus coverage, independently shuffled with seed `44` |\n\nWithin each epoch:\n\n- Mix filing types and years through the token stream, instead of training on one category at a time.\n- Preserve corpus proportions **by tokens**.\n- Include both narrative and table-heavy material from the beginning.\n- Do not oversample rare filing types in the baseline.\n- Repack and reshuffle between epochs.\n\nThis is deliberately conservative: it makes the benefit or harm of repeated exposure measurable without confounding it with a changing data distribution. **Three epochs are a maximum budget, not a guarantee of improved performance.**\n\n## 8. Validation, checkpoints, and stop rules\n\n### Evaluation\n\nEvaluate every **250M training tokens** on a fixed, stratified validation sample. Run the full held-out suite every **1B tokens**.\n\nTrack:\n\n- Overall token-weighted validation loss.\n- Loss by filing type, year, issuer group, and table versus narrative content.\n- Future-period and issuer-held-out performance separately.\n- Numerical extraction, financial QA, and table interpretation using fixed prompts and evaluation code.\n- Training–validation gap, gradient norm, clipping rate, and numerical anomalies.\n\n### Checkpoints\n\n- Full resumable checkpoint every **1B tokens**.\n- Keep epoch-boundary checkpoints and the best validation checkpoints.\n- Preserve the **45B-token checkpoint**, immediately before decay.\n- Save model, optimizer, RNG, tokenizer, sampler cursor, and scheduler state.\n\n**Stop and investigate** if validation loss worsens across three consecutive evaluations while training loss continues improving. Also stop immediately on persistent NaNs or Infs. Do not automatically finish three epochs merely because the token budget was planned.\n\nFor deployment, select checkpoints by held-out performance, not simply by latest training step.\n\n## 9. Pilot before the full run\n\nBefore committing the complete run:\n\n1. Audit tokenizer outputs on tables, percentages, accounting negatives, identifiers, and long numbers.\n2. Verify that the implementation’s parameter count matches the specification.\n3. Run a short numerical and checkpoint-resumption test.\n4. Run approximately **1B tokens** at the proposed configuration.\n5. If resources permit, compare peak learning rates `2e-4`, `3e-4`, and `4e-4` under an identical pilot protocol.\n\nA short pilot can catch instability and gross learning-rate mismatch; it cannot establish the best number of epochs or final generalization.\n\n### Recommended baseline, condensed\n\n**65,536-token custom BPE; 28 × 2,048 decoder; 5,888-wide SwiGLU; 16 query / 8 KV heads; tied embeddings; 4,096 context; AdamW `(0.9, 0.95)` with `0.1` weight decay; 262K → 524K → 1.049M global tokens/update; WSD of 1B warmup + 44B stable + 9B cosine decay; up to three independently shuffled corpus passes.**\n\nThis specifies the training algorithm. Hardware count, parallelism strategy, microbatch size, and wall-clock duration require your accelerator and interconnect details."
+          }
+        ]
+      }
+    ]
+  }
+}

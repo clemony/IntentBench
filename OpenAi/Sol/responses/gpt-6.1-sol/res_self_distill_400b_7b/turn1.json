@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.1-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete 3-stage synthetic self-distillation and iterative rejection-sampling pipeline to transfer multi-step mathematical and coding reasoning from our licensed 400B internal teacher model into a 7B student model using 100% synthetic trajectories. Provide exact loss formulations, filtering thresholds, temperature schedules, and stage transitions."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_self_distill_400b_7b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.1-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-13304",
+      "started_order": 1031,
+      "ended_order": 1050
+    }
+  ],
+  "response": {
+    "id": "release-receipt-13304",
+    "model": "gpt-6.1-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2833,
+      "output_tokens_details": {
+        "reasoning_tokens": 321
+      },
+      "total_tokens": 2901
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Below is a concrete **three-stage reference pipeline**. The numerical settings are starting hyperparameters—not universal optima—and should be frozen before evaluating on a sealed synthetic test set.\n\nStrictly speaking, transferring from a 400B teacher is **teacher distillation**; training on the 7B model’s subsequently verified outputs is the **self-distillation** component.\n\n## 1. Shared data and verification design\n\n### Task distribution\n\nUse **100% synthetic training prompts, solutions, tests, and preference pairs**:\n\n- **50% mathematics:** arithmetic, algebra, number theory, combinatorics, probability, and algorithmic mathematics.\n- **50% coding:** functions, data structures, algorithms, debugging, and constrained program synthesis.\n- Within each domain: **30% easy, 50% medium, 20% hard**, based on teacher pass rate and generator-defined complexity.\n\nGenerate tasks using executable templates, symbolic generators, and teacher-authored variants. Reject variants that are ambiguous, inconsistent, or lack a reliable verifier.\n\nUse separate generator seeds and **hold out entire template families**, not just individual instances:\n\n| Split | Synthetic prompts | Use |\n|---|---:|---|\n| Training | 1,000,000 | All training stages |\n| Development | 20,000 | Stage transitions and checkpoint selection |\n| Sealed test | 20,000 | Final evaluation only |\n\nThese are reference scale targets. Do not fill quotas by weakening verification.\n\n### Trajectory format\n\nEach response contains:\n\n1. A concise, checkable solution explanation.\n2. The final mathematical answer or executable code.\n\nUse an **8,192-token total sequence cap**. Reject truncated solutions rather than treating a truncated prefix as a complete positive example.\n\n### Acceptance rule\n\nDefine:\n\n\\[\nA(x,y)=V_{\\text{task}}(x,y)\\,\nV_{\\text{format}}(y)\\,\nV_{\\text{integrity}}(x,y).\n\\]\n\nAccept only when \\(A(x,y)=1\\).\n\n- **Mathematics:** exact arithmetic, symbolic equivalence under explicit domain assumptions, executable derivation checks, or formal proof checking.\n- **Coding:** sandboxed compilation/execution, all specified tests, randomized tests, and resource limits.\n- **Integrity:** no test tampering, verifier manipulation, external I/O, or disallowed dependencies.\n\nFor coding, require:\n\n- **100% pass on all generated hidden tests**.\n- At least **100 randomized cases** where the task supports meaningful random testing.\n- Exhaustive small-instance testing when feasible.\n- At least **90% kill rate on 20 non-equivalent, synthetically mutated incorrect programs**, where mutation is applicable.\n\nThese thresholds improve test quality but do not prove correctness. Add independently implemented reference solutions or differential testing for higher-risk task families.\n\n**Do not use teacher confidence or a teacher’s “correct” judgment as the sole acceptance gate.** For unverifiable proof-style tasks, either formalize them or exclude them from the positive training pool.\n\nIf only final answers are verified, the explanation is **not** thereby verified. Prefer structured intermediate steps that can also be checked.\n\n---\n\n## 2. Stage 1 — Teacher bootstrap distillation\n\n**Goal:** Give the 7B student broad coverage of valid multi-step solutions.\n\n### Generation\n\nFor every training prompt, sample **4 teacher trajectories**:\n\n| Candidate | Temperature | Top-p |\n|---|---:|---:|\n| 1 | 0.3 | 0.95 |\n| 2 | 0.6 | 0.95 |\n| 3–4 | 0.9 | 0.95 |\n\nKeep at most **2 accepted, meaningfully distinct solutions per prompt**. If none pass, perform one retry batch of **4 samples at temperature 0.6**, then leave that prompt unused if all fail.\n\nAim for **500,000–1,000,000 accepted trajectories**, preserving the intended task mixture.\n\n### Loss\n\nFor a response \\(y=(y_1,\\ldots,y_L)\\), use response-token-only cross-entropy:\n\n\\[\n\\ell_{\\mathrm{SFT}}(\\theta;x,y)\n=\n-\\frac{1}{L}\\sum_{t=1}^{L}\n\\log \\pi_\\theta(y_t\\mid x,y_{<t}).\n\\]\n\n\\[\n\\mathcal L_1(\\theta)\n=\n\\mathbb E_{(x,y)\\sim D_T}\n[\\ell_{\\mathrm{SFT}}(\\theta;x,y)].\n\\]\n\nPrompt tokens are masked. Include explanation, final answer/code, and EOS tokens in the loss. Token-length normalization prevents long explanations from automatically receiving more weight per example.\n\n### Optimization\n\n- AdamW: \\(\\beta_1=0.9,\\;\\beta_2=0.95,\\;\\epsilon=10^{-8}\\).\n- Weight decay: **0.1**.\n- Peak learning rate: **\\(2\\times10^{-5}\\)**.\n- Linear warmup: **3%** of steps.\n- Cosine decay to **\\(2\\times10^{-6}\\)**.\n- Global gradient clipping: **1.0**.\n- Effective batch: **256 sequences**.\n- Maximum: **2 epochs**.\n\n### Transition\n\nEvaluate every **0.25 epoch** using greedy development-set pass@1.\n\nEnd Stage 1 when:\n\n- Two consecutive evaluations improve by **less than 0.5 percentage points**, or\n- Two epochs finish.\n\nRetain the checkpoint with highest balanced math/coding development pass@1.\n\n---\n\n## 3. Stage 2 — Iterative rejection-sampled self-distillation\n\n**Goal:** Train on verified solutions the student can itself produce, while retaining teacher coverage.\n\nRun **three rounds**. Freeze the current student as the generator at the beginning of each round.\n\n### Candidate schedule\n\nUse **200,000 distinct training prompts per round**:\n\n| Round | Student candidates/prompt | Temperatures |\n|---|---:|---|\n| 1 | 8 | 4 at 0.7; 4 at 1.0 |\n| 2 | 12 | 6 at 0.7; 6 at 1.0 |\n| 3 | 16 | 8 at 0.8; 8 at 1.1 |\n\nUse **top-p = 0.95** throughout.\n\nFor each prompt:\n\n1. Verify every candidate.\n2. Keep up to **2 passing student trajectories**.\n3. Deduplicate normalized solutions; prefer structurally distinct solutions over superficial paraphrases.\n4. If no student candidate passes, sample **4 teacher candidates at temperature 0.6**.\n5. Keep at most **1 verified teacher fallback**.\n\nDo not rank positives purely by brevity. That can remove useful multi-step explanations.\n\n### Training mixture\n\nConstruct minibatches with:\n\n- **60%** newly accepted student trajectories.\n- **20%** replay from prior accepted student rounds.\n- **20%** Stage 1 teacher trajectories.\n\nIn Round 1, replace unavailable student replay with teacher data. If the new student pool is insufficient, increase teacher replay rather than duplicate a tiny positive pool excessively.\n\n### Loss\n\nLet \\(D_r\\) be this mixture:\n\n\\[\n\\mathcal L_{2,r}(\\theta)\n=\n\\mathbb E_{(x,y)\\sim D_r}\n[\\ell_{\\mathrm{SFT}}(\\theta;x,y)].\n\\]\n\nThis is rejection-sampled maximum likelihood: failed trajectories never become positive targets.\n\n### Optimization\n\nEach round:\n\n- Initialize from the retained previous checkpoint.\n- Reset optimizer state.\n- Peak learning rate: **\\(1\\times10^{-5}\\)**.\n- Warmup: **3%**.\n- Cosine decay to **\\(1\\times10^{-6}\\)**.\n- Train **1 epoch** over that round’s mixture.\n- Other optimizer settings unchanged.\n\n### Round acceptance and transition\n\nPromote a round only if:\n\n- Balanced development pass@1 improves by **at least 0.5 percentage points**, and\n- Neither domain falls by more than **1 percentage point**.\n\nOtherwise retain the previous checkpoint.\n\nStop Stage 2 after **three rounds** or **two consecutive unpromoted rounds**. Track acceptance rate separately from accuracy: increasing sample count can raise pass@K without improving pass@1.\n\n---\n\n## 4. Stage 3 — Verified preference distillation\n\n**Goal:** Suppress recurring incorrect solution patterns using synthetic pass/fail comparisons.\n\n### Pair construction\n\nOn **100,000 training prompts**, sample **8 candidates per prompt** from the retained Stage 2 model:\n\n- 4 at temperature **0.8**.\n- 4 at temperature **1.1**.\n- Top-p **0.95**.\n\nCreate a pair only when the same prompt has:\n\n- \\(y^+\\): a verified passing solution.\n- \\(y^-\\): a well-formed solution with a **definitive task failure**.\n\nUse at most **2 pairs per prompt**. Prefer negatives with substantive mathematical or algorithmic errors—not malformed output or ambiguous infrastructure timeouts.\n\nWithin a pair, require:\n\n\\[\n0.5\\leq \\frac{|y^-|}{|y^+|}\\leq 2.0\n\\]\n\nto reduce trivial length-based discrimination.\n\nKeep validation tests private from both candidates.\n\n### Loss\n\nFreeze the Stage 2 model as reference \\(\\pi_{\\mathrm{ref}}\\). Define sequence log probability over response tokens, including EOS:\n\n\\[\ns_\\theta(x,y)=\n\\sum_{t=1}^{|y|}\n\\log\\pi_\\theta(y_t\\mid x,y_{<t}).\n\\]\n\nUse standard DPO:\n\n\\[\n\\mathcal L_{\\mathrm{DPO}}\n=\n-\\mathbb E\n\\log\\sigma\\left(\n\\beta\n\\left[\ns_\\theta(x,y^+)-s_\\theta(x,y^-)\n-s_{\\mathrm{ref}}(x,y^+)+s_{\\mathrm{ref}}(x,y^-)\n\\right]\n\\right),\n\\]\n\nwith **\\(\\beta=0.1\\)**.\n\nAdd verified-positive replay:\n\n\\[\n\\mathcal L_3\n=\n\\mathcal L_{\\mathrm{DPO}}\n+\n0.2\\,\n\\mathbb E_{(x,y)\\sim D_{\\mathrm{positive}}}\n[\\ell_{\\mathrm{SFT}}(\\theta;x,y)].\n\\]\n\nCompute the two expectations as separate batch means before combining them. Do not silently substitute length-normalized scores into the DPO term; that changes the objective.\n\n### Optimization and stopping\n\n- Peak learning rate: **\\(5\\times10^{-7}\\)**.\n- Warmup: **5%**.\n- Cosine decay to **\\(5\\times10^{-8}\\)**.\n- Maximum **1 epoch**.\n- Evaluate every **0.1 epoch**.\n- Stop after two consecutive evaluations below the retained Stage 2 pass@1, or at one epoch.\n\nKeep Stage 3 only if it improves balanced development pass@1 by **at least 0.5 percentage points** without a domain regression exceeding **1 percentage point**. Otherwise deploy Stage 2.\n\n---\n\n## 5. Final evaluation and essential controls\n\nEvaluate the selected checkpoint once on the sealed synthetic test set. Report:\n\n- Greedy **pass@1**, by domain and difficulty.\n- Sampled **pass@8**, with a fixed decoding configuration.\n- Accuracy on held-out generator families.\n- Median and 95th-percentile response length.\n- Coding timeout/resource-failure rates.\n- Teacher calls and accepted trajectories per stage.\n- Variation across **three training seeds**, if affordable.\n\nAlso compare against a teacher-only SFT baseline using the **same student training-token budget**. Otherwise, gains from extra compute can be mistaken for gains from self-distillation.\n\nThe central rule is: **generate diverse candidates, promote only independently verified positives, preserve teacher replay, and retain checkpoints based on held-out pass@1—not acceptance rate or training loss.** A fully synthetic pipeline can establish performance on its synthetic distribution; it cannot, by itself, establish generalization to real-world tasks."
+          }
+        ]
+      }
+    ]
+  }
+}

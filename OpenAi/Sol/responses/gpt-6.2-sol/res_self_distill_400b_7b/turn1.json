@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete 3-stage synthetic self-distillation and iterative rejection-sampling pipeline to transfer multi-step mathematical and coding reasoning from our licensed 400B internal teacher model into a 7B student model using 100% synthetic trajectories. Provide exact loss formulations, filtering thresholds, temperature schedules, and stage transitions."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_self_distill_400b_7b",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 516,
+      "ended_order": 537
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12292",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 68,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2238,
+      "output_tokens_details": {
+        "reasoning_tokens": 152
+      },
+      "total_tokens": 2306
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Use three stages: **verified teacher distillation → iterative student rejection sampling → verifier-grounded preference tuning**. The 400B model supplies demonstrations and rescues hard prompts; deterministic verifiers decide which answers enter training. You do not need teacher logits or human-written trajectories.\n\nThe values below are a concrete starting configuration for a pretrained 7B student. Fix them before the first run and use the development set—not the final test set—to decide whether a stage helped.\n\n## 0. Build the synthetic task factory\n\nUse a **50/50 math–coding mix** in both training and evaluation. Generate fresh task instances from seeded generators, and split by problem template or algorithmic construction **before** generating instances. Deduplicate normalized prompts across splits. Reserve **4,000 development prompts** and **4,000 locked test prompts**, each evenly split by domain. Use no public benchmark solutions or human-written demonstrations in training.\n\n| Domain | Generate | Accept a trajectory only if… |\n|---|---|---|\n| Math | Problems with exact answers or machine-checkable certificates: algebra, counting, number theory, discrete probability, and formalizable proofs | The final answer passes exact checking, and every required certificate step checks. Do not use answer-only checking to accept a free-form proof. |\n| Coding | Executable specs, a reference implementation, and independently generated tests | The submission compiles and passes **all 64 tests**: 16 boundary cases and 48 seeded randomized or property-based cases. Use a network-disabled sandbox with fixed resource limits. Keep hidden tests out of model context. |\n\nUse one completion format: a short derivation or implementation plan, then a delimited final answer, proof certificate, or program. Reject malformed, truncated, or unverifiable outputs. A passing program does **not** verify its prose explanation: for coding, prefer plans that state the algorithm, invariant, and complexity without requiring an unchecked execution trace.\n\nFor all sampling, use **top-\\(p=0.95\\)** and a **4,096-token completion cap**. At \\(T=0\\), decode greedily. Grade every individual candidate; do not use majority vote or a teacher self-score as an acceptance criterion.\n\n## 1. Verified teacher distillation\n\n**Data.** Collect **200,000 distinct accepted prompts**, 100,000 per domain. For each prompt, sample eight teacher completions: four at \\(T=0.6\\) and four at \\(T=0.9\\). Keep one passing completion per prompt: choose the one with the fewest completion tokens, breaking ties by generation order. If none pass, discard the prompt and draw another from the same domain and task family. Track acceptance rates by family so hard families do not silently disappear.\n\n**Loss.** Let \\(x\\) be the prompt, \\(y\\) the completion, and \\(m_t=1\\) for completion tokens, including the end-of-sequence token, and \\(0\\) for prompt or padding tokens. Use completion-only, token-normalized cross-entropy:\n\n\\[\n\\mathcal L_{\\rm SFT}(B;\\theta)=\n-\\frac{\\displaystyle\\sum_{(x,y)\\in B}\\sum_t m_t\n\\log p_\\theta(y_t\\mid x,y_{<t})}\n{\\displaystyle\\sum_{(x,y)\\in B}\\sum_t m_t}.\n\\]\n\nTrain for **two epochs**. Use AdamW with \\((\\beta_1,\\beta_2)=(0.9,0.95)\\), \\(\\epsilon=10^{-8}\\), weight decay \\(0.1\\), gradient clipping at \\(1.0\\), and an effective batch of **128 sequences**. Use a peak learning rate of \\(2\\times10^{-5}\\), linear warmup over the first **3%** of steps, then cosine decay to **10%** of peak. Use these optimizer and schedule settings in later stages with the peak learning rates specified below.\n\n**Transition.** Evaluate the base model and both epoch checkpoints on greedy development pass@1. Advance the best Stage 1 checkpoint only if it improves the domain-macro average by **at least 1.0 percentage point** and neither domain drops by more than **0.5 points** relative to the base model. Otherwise stop and audit the task mix, verifier, and truncation rate.\n\n## 2. Iterative rejection sampling on the student’s own outputs\n\nRun **three rounds**. At the start of each round, freeze the current accepted checkpoint as the proposal model. Draw **80,000 fresh prompts per round**, balanced by domain. Within each domain, draw **60%** from the bottom third of task families ranked by pass@1 on a separate rolling calibration set, and **40%** uniformly across families. Do not mine the development set.\n\n| Round | Student proposals per prompt | Student temperatures | Teacher fallback if all student proposals fail |\n|---|---:|---|---|\n| 1 | 8 | 4 at \\(0.7\\), 4 at \\(1.0\\) | 4 at \\(0.7\\) |\n| 2 | 12 | 6 at \\(0.6\\), 6 at \\(0.9\\) | 4 at \\(0.7\\) |\n| 3 | 16 | 8 at \\(0.5\\), 8 at \\(0.8\\) | 4 at \\(0.7\\) |\n\nKeep one verified winner per prompt, preferring a passing student completion over a teacher fallback. Use the same shortest-passing and tie-break rules as Stage 1. Log complete failed candidates separately for Stage 3, with the failure reason. A timeout, parser error, or ambiguous checker result is **not** a preference label.\n\n**Loss and replay.** Train for **one epoch per round** on the round’s accepted winners, with replay supplying **25% of loss-bearing tokens** from the original Stage 1 corpus. Implement the weighting explicitly with separate token-normalized sub-batches:\n\n\\[\n\\mathcal L_2\n=0.75\\,\\mathcal L_{\\rm SFT}(B_{\\rm round};\\theta)\n+0.25\\,\\mathcal L_{\\rm SFT}(B_{\\rm teacher};\\theta).\n\\]\n\nReset optimizer state each round. Use peak learning rates of **\\(10^{-5}\\), \\(7\\times10^{-6}\\), and \\(5\\times10^{-6}\\)**, respectively.\n\n**Transition.** Promote a round checkpoint only if greedy development pass@1 increases by **at least 0.5 points** on the domain-macro average and neither domain drops by more than **0.5 points**, relative to the current accepted checkpoint. Otherwise roll back and use the last accepted checkpoint for the next round. End Stage 2 after three rounds or two consecutive non-promotions, whichever comes first.\n\n## 3. Verifier-grounded preference tuning\n\nStarting from the last accepted Stage 2 checkpoint, generate candidates on **60,000 fresh prompts**, balanced by domain. Sample **16 candidates per prompt**: eight at \\(T=0.65\\), eight at \\(T=0.95\\). Keep at most one pair \\((y^+,y^-)\\) per prompt:\n\n- \\(y^+\\) is the shortest verified student pass. If no student candidate passes, allow a verified teacher pass from four fallback samples at \\(T=0.7\\). Cap teacher positives at **25% of retained pairs in each domain**.\n- \\(y^-\\) is a complete, well-formed student output with a **definite semantic failure**: an incorrect exact answer, an invalid proof step, or an incorrect program result on a hidden test.\n- Require \\(0.8 \\le |y^-|/|y^+| \\le 1.25\\), measured in completion tokens. Among eligible negatives, choose the one with the highest **mean completion-token log probability** under the frozen Stage 2 checkpoint. Skip the prompt if no pair qualifies.\n- Require at least **5,000 pairs per domain**. If the yield is lower, keep the Stage 2 checkpoint rather than weakening verification.\n\n**Loss.** Freeze the Stage 2 checkpoint as the reference \\(p_{\\rm ref}\\). Define \\(\\ell_\\theta(x,y)=\\sum_{t\\in y}\\log p_\\theta(y_t\\mid x,y_{<t})\\), including the end-of-sequence token. Use sequence sums—not token means—in DPO:\n\n\\[\n\\begin{aligned}\n\\Delta_\\theta &=\n[\\ell_\\theta(x,y^+)-\\ell_\\theta(x,y^-)]\n-\n[\\ell_{\\rm ref}(x,y^+)-\\ell_{\\rm ref}(x,y^-)],\\\\\n\\mathcal L_3 &=\n0.8\\,\\mathbb E_{\\rm pairs}\\!\\left[-\\log\\sigma(0.1\\,\\Delta_\\theta)\\right]\n+0.2\\,\\mathcal L_{\\rm SFT}(B^+;\\theta).\n\\end{aligned}\n\\]\n\nHere \\(B^+\\) is the batch of verified positives from the preference pairs. Train for at most **one epoch**, with a peak learning rate of **\\(3\\times10^{-6}\\)**. Evaluate at the half-epoch and full-epoch checkpoints.\n\n**Release gate.** Select the best Stage 3 checkpoint only if it beats Stage 2 by **at least 0.5 points** on greedy development pass@1 with neither domain down by more than **0.5 points**. Otherwise ship the Stage 2 checkpoint. Run the selected model on the locked test set once, and report per-domain pass@1 with paired bootstrap confidence intervals against the base student. Also report pass@8 at \\(T=0.7\\) as a diagnostic: if pass@8 rises and pass@1 does not, the model is generating more viable candidates but is not reliably choosing one on its first attempt."
+          }
+        ]
+      }
+    ]
+  }
+}

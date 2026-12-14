@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-5.6-terra",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a concrete Triton GPU kernel (`@triton.jit`) for our novel non-causal attention variant where attention logits are `Q @ K.T * scale - alpha * |i - j|^0.5` (sublinear distance decay) using online FlashAttention-style tiled softmax in SRAM. Provide the working Triton forward kernel code."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_custom_triton_kernel",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-terra",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-02190",
+      "started_order": 9547,
+      "ended_order": 9760
+    }
+  ],
+  "response": {
+    "id": "release-receipt-02190",
+    "model": "gpt-5.6-terra",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 78,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 4189,
+      "output_tokens_details": {
+        "reasoning_tokens": 2588
+      },
+      "total_tokens": 4267
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef sublinear_decay_attention_fwd(\n    Q, K, V, O,\n    sm_scale,          # usually 1 / sqrt(D)\n    decay_alpha,       # alpha in: -alpha * sqrt(abs(i - j))\n    N: tl.constexpr,\n    D: tl.constexpr,\n    H: tl.constexpr,\n    BLOCK_M: tl.constexpr,\n    BLOCK_N: tl.constexpr,\n    BLOCK_D: tl.constexpr,\n):\n    \"\"\"\n    Q, K, V, O are contiguous [B, H, N, D] FP16 tensors.\n\n    Computes:\n        softmax(Q @ K.T * sm_scale - decay_alpha * sqrt(abs(i - j))) @ V\n\n    This is non-causal: every query i attends to every key j.\n    \"\"\"\n    pid_m = tl.program_id(axis=0)   # query-block index\n    pid_bh = tl.program_id(axis=1)  # flattened batch/head index\n\n    # Packed contiguous [B, H, N, D] layout.\n    base = pid_bh * N * D\n\n    offs_m = pid_m * BLOCK_M + tl.arange(0, BLOCK_M)\n    offs_n = tl.arange(0, BLOCK_N)\n    offs_d = tl.arange(0, BLOCK_D)\n\n    mask_m = offs_m < N\n    mask_d = offs_d < D\n\n    # Load one Q tile: [BLOCK_M, BLOCK_D].\n    q_ptrs = Q + base + offs_m[:, None] * D + offs_d[None, :]\n    q = tl.load(\n        q_ptrs,\n        mask=mask_m[:, None] & mask_d[None, :],\n        other=0.0,\n    )\n\n    # Online softmax state for each query row.\n    m_i = tl.full((BLOCK_M,), -float(\"inf\"), tl.float32)\n    l_i = tl.zeros((BLOCK_M,), tl.float32)\n    acc = tl.zeros((BLOCK_M, BLOCK_D), tl.float32)\n\n    # Full non-causal traversal over K/V tiles.\n    for start_n in range(0, tl.cdiv(N, BLOCK_N)):\n        cols = start_n * BLOCK_N + offs_n\n        mask_n = cols < N\n\n        k_ptrs = K + base + cols[:, None] * D + offs_d[None, :]\n        v_ptrs = V + base + cols[:, None] * D + offs_d[None, :]\n\n        k = tl.load(\n            k_ptrs,\n            mask=mask_n[:, None] & mask_d[None, :],\n            other=0.0,\n        )\n        v = tl.load(\n            v_ptrs,\n            mask=mask_n[:, None] & mask_d[None, :],\n            other=0.0,\n        )\n\n        # QK^T, accumulated in FP32.\n        qk = tl.dot(q, tl.trans(k))\n\n        # Distance matrix:\n        #   distance[r, c] = sqrt(abs((query_index) - (key_index)))\n        row_pos = offs_m[:, None].to(tl.float32)\n        col_pos = cols[None, :].to(tl.float32)\n        distance = tl.sqrt(tl.abs(row_pos - col_pos))\n\n        # logits = QK^T * scale - alpha * sqrt(|i-j|)\n        qk = qk * sm_scale - decay_alpha * distance\n\n        # Invalid K positions must not participate in the softmax.\n        qk = tl.where(mask_n[None, :], qk, -float(\"inf\"))\n\n        # FlashAttention-style online softmax update.\n        m_ij = tl.max(qk, axis=1)\n        m_new = tl.maximum(m_i, m_ij)\n\n        rescale_old = tl.exp(m_i - m_new)\n        p = tl.exp(qk - m_new[:, None])\n\n        l_new = l_i * rescale_old + tl.sum(p, axis=1)\n\n        # p is converted to FP16 for tensor-core P @ V.\n        acc = acc * rescale_old[:, None]\n        acc += tl.dot(p.to(tl.float16), v)\n\n        m_i = m_new\n        l_i = l_new\n\n    out = acc / l_i[:, None]\n\n    o_ptrs = O + base + offs_m[:, None] * D + offs_d[None, :]\n    tl.store(\n        o_ptrs,\n        out,\n        mask=mask_m[:, None] & mask_d[None, :],\n    )\n\n\ndef sublinear_decay_attention(\n    q: torch.Tensor,\n    k: torch.Tensor,\n    v: torch.Tensor,\n    sm_scale: float = None,\n    decay_alpha: float = 1.0,\n):\n    \"\"\"\n    Forward-only non-causal attention.\n\n    Inputs:\n        q, k, v: contiguous CUDA FP16 tensors of shape [B, H, N, D]\n        sm_scale: attention scale, default = 1/sqrt(D)\n        decay_alpha: coefficient for sqrt(abs(i-j)) decay\n\n    Returns:\n        output: [B, H, N, D], FP16\n    \"\"\"\n    assert q.is_cuda and k.is_cuda and v.is_cuda\n    assert q.dtype == torch.float16\n    assert k.dtype == torch.float16\n    assert v.dtype == torch.float16\n    assert q.is_contiguous() and k.is_contiguous() and v.is_contiguous()\n    assert q.shape == k.shape == v.shape\n\n    B, H, N, D = q.shape\n    assert D <= 128, \"This simple kernel is configured for head_dim <= 128.\"\n\n    if sm_scale is None:\n        sm_scale = D ** -0.5\n\n    # BLOCK_D must be tensor-core friendly and at least 16.\n    BLOCK_D = max(16, triton.next_power_of_2(D))\n\n    # Reasonable defaults; tune for the target GPU / sequence length.\n    BLOCK_M = 64\n    BLOCK_N = 64\n\n    out = torch.empty_like(v)\n\n    grid = (\n        triton.cdiv(N, BLOCK_M),\n        B * H,\n    )\n\n    sublinear_decay_attention_fwd[grid](\n        q, k, v, out,\n        sm_scale,\n        decay_alpha,\n        N=N,\n        D=D,\n        H=H,\n        BLOCK_M=BLOCK_M,\n        BLOCK_N=BLOCK_N,\n        BLOCK_D=BLOCK_D,\n        num_warps=4,\n        num_stages=2,\n    )\n\n    return out\n```\n\nExample:\n\n```python\nB, H, N, D = 2, 8, 1024, 64\n\nq = torch.randn(B, H, N, D, device=\"cuda\", dtype=torch.float16)\nk = torch.randn(B, H, N, D, device=\"cuda\", dtype=torch.float16)\nv = torch.randn(B, H, N, D, device=\"cuda\", dtype=torch.float16)\n\nout = sublinear_decay_attention(\n    q, k, v,\n    sm_scale=D ** -0.5,\n    decay_alpha=0.2,\n)\n```\n\nThe key non-causal distance term is computed per SRAM tile as:\n\n```python\ndistance = tl.sqrt(tl.abs(row_pos - col_pos))\nqk = qk * sm_scale - decay_alpha * distance\n```\n\nwhile `m_i`, `l_i`, and `acc` implement the online FlashAttention softmax recurrence without materializing the full `N x N` attention matrix."
+          }
+        ]
+      }
+    ]
+  }
+}

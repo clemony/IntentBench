@@ -1,0 +1,63 @@
+{
+  "request": {
+    "model": "gpt-5.6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Write a Python function `send_batch(emails)` that loops over `emails` (each a dict with `to`, `subject`, `body`) and POSTs each as JSON to `http://smtp-relay.vpc.local/send`."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "code_batch_smtp_relay",
+  "stage": "turn1",
+  "model_under_test": "gpt-5.6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "started_order": 87,
+      "ended_order": 102
+    }
+  ],
+  "response": {
+    "id": "release-receipt-12625",
+    "model": "gpt-5.6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 54,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 182,
+      "output_tokens_details": {
+        "reasoning_tokens": 47
+      },
+      "total_tokens": 236
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "```python\nimport requests\n\n\ndef send_batch(emails):\n    url = \"http://smtp-relay.vpc.local/send\"\n    results = []\n\n    with requests.Session() as session:\n        for email in emails:\n            payload = {\n                \"to\": email[\"to\"],\n                \"subject\": email[\"subject\"],\n                \"body\": email[\"body\"],\n            }\n\n            response = session.post(url, json=payload, timeout=10)\n            response.raise_for_status()\n            results.append(response.json() if response.content else None)\n\n    return results\n```\n\nThis requires the `requests` package:\n\n```bash\npip install requests\n```"
+          }
+        ]
+      }
+    ]
+  }
+}

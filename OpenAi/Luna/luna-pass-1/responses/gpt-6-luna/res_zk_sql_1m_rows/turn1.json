@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Design the concrete arithmetization, folding-scheme (HyperNova / CCS) circuit architecture, and GPU-accelerated MSM/sumcheck memory layout to generate verifiable zero-knowledge proofs of GROUP BY + SUM SQL aggregations over 1,000,000 rows in under 2 seconds."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_zk_sql_1m_rows",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01097",
+      "started_order": 11755,
+      "ended_order": 11980
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01097",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 67,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1929,
+      "output_tokens_details": {
+        "reasoning_tokens": 353
+      },
+      "total_tokens": 1996
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "A concrete design is possible, but **“verifiable zero-knowledge proofs … over 1,000,000 rows in under 2 seconds” is not a defensible unconditional performance guarantee**. It depends on the key domain, row width, proof system and curve, whether the prover already has commitments, hardware, and whether the two seconds include input transfer and commitment. HyperNova/CCS folding does not by itself make a million-row SQL aggregation a two-second proof.\n\nThe design below targets a *fixed query* and distinguishes the data-integrity proof from the aggregation proof.\n\n## 1. Fix the statement and SQL semantics\n\nAssume each row is `(key, value, valid)`, with fixed-width key and integer value. The public statement includes:\n\n- query and schema identifiers;\n- a commitment to the input relation;\n- the group-key domain or key encoding;\n- the aggregation semantics, including NULL handling and overflow behavior;\n- the claimed grouped output, or a commitment to it.\n\nSpecify SQL semantics precisely. For example, define whether NULL keys form a group, whether NULL values are ignored by `SUM`, and whether sums use checked integers or modular arithmetic. A field sum is **not automatically** an SQL integer sum: prove a range bound and use a sufficiently large field, or use limb arithmetic with explicit overflow constraints.\n\nThe proof must bind the claimed input rows to the committed relation. Proving an aggregation over prover-chosen rows is not useful.\n\n## 2. Arithmetization for a bounded key domain\n\nIf keys map to a manageable public domain of size \\(G\\), use a one-hot selector for each row. Let \\(k_i\\) be the key, \\(v_i\\) the value, and \\(b_i\\) indicate that the row contributes to the sum. For each output group \\(g\\), the required relation is:\n\n\\[\nc_g=\\sum_{i=0}^{N-1} [k_i=g]\\,b_i,\\qquad\ns_g=\\sum_{i=0}^{N-1} [k_i=g]\\,b_i v_i.\n\\]\n\nHere \\(c_g\\) is optional, and \\(s_g\\) is the claimed `SUM`. The circuit constrains each selector to be Boolean and enforces that it matches the key. For a small domain, selectors can be table lookups or a one-hot representation; for larger domains, equality tests or lookup arguments are needed. The output must also specify whether groups with zero contributing rows are included.\n\nThis gives a simple relation but costs \\(O(NG)\\) if implemented by testing every row against every group. That is generally unsuitable for an unrestricted group domain.\n\n## 3. Arbitrary keys: sort, then scan\n\nFor arbitrary keys, a more practical relation is:\n\n1. Commit to the input table.\n2. Produce a sorted copy, ordered by the SQL group key.\n3. Prove the sorted copy is a permutation of the committed input.\n4. Scan adjacent rows, marking group boundaries and accumulating values.\n5. Constrain the reported outputs to equal the scan’s group totals.\n\nThe scan is naturally a row-transition relation. Its state contains the previous key, current group sum, and output position; each row either extends the current group or closes it and starts another. Use a padded power-of-two length and constrain padding explicitly.\n\nThe difficult part is the **permutation proof**. Sorting alone does not establish that the sorted rows are the committed rows. Use a permutation argument appropriate to the commitment system—for example, a grand-product argument over row encodings, with collision-resistant challenges sampled after the relevant commitments. The exact argument and its soundness requirements must be specified; a hand-waved “sort the rows” step is insufficient.\n\nA streaming scan has \\(O(N)\\) row work, but a general-purpose circuit must still constrain key comparisons, value ranges, padding, and permutation correctness. These costs often dominate.\n\n## 4. HyperNova / CCS architecture\n\nUse HyperNova-style folding for the repeated row-transition computation, not as a substitute for the data-binding and permutation arguments.\n\nA high-level arrangement is:\n\n- **Input commitment:** commit to the original table, using a polynomial commitment or another commitment compatible with the proof system.\n- **Preprocessing relation:** prove the sorted table is a permutation of the committed table. This can be a separate proof or a CCS subrelation, depending on the chosen system.\n- **Folded scan:** express each padded row transition as a CCS instance. Fold successive instances while carrying the scan state and the commitment to the relevant witness data.\n- **Finalization:** prove the final folded relation, bind its final state to the claimed output, and produce the succinct proof.\n- **Zero knowledge:** use a ZK-capable folding construction or a documented zero-knowledge wrapper with fresh blinding. Folding by itself should not be assumed to hide witnesses.\n\nThe CCS must explicitly constrain row validity, key and value encodings, transition logic, and final output. If the proof system uses a separate polynomial commitment or lookup argument, its commitments and challenges must be bound into the statement. Avoid relying on a final “hash the result” step to establish SQL correctness.\n\nFor a one-shot aggregation, folding may not be the fastest proof strategy: it is particularly attractive when the same computation is incrementally accumulated or recursively verified. Benchmark against a purpose-built lookup/sumcheck or SNARK construction.\n\n## 5. Sumcheck and GPU layout\n\nFor a sumcheck-based implementation, pad \\(N\\) to \\(2^n\\), lay out row data in contiguous, aligned arrays, and evaluate multilinear extensions over that Boolean hypercube. For example:\n\n- separate arrays for key limbs, value limbs, validity, and any auxiliary columns;\n- structure-of-arrays rather than an array of structs for coalesced GPU loads;\n- fixed-width, aligned storage and explicit padding masks;\n- transcript challenges generated in the required order, with commitments fixed before challenge-dependent checks;\n- partial sums and partial products in per-block buffers, followed by deterministic reductions.\n\nFor a sorted scan, use parallel prefix/segmented-scan kernels for group boundaries and partial sums, while preserving a circuit relation that proves those results. For MSM-heavy commitments, use a curve and commitment scheme with a tested GPU implementation, batch points and scalars in contiguous buffers, and size windows and buckets empirically. The best MSM layout depends on the curve, scalar size, batch size, and GPU; it should not be guessed independently of the commitment scheme.\n\nMemory planning must include witness columns, sorted copies, permutation-argument intermediates, polynomial evaluations, MSM buckets, and scratch space—not just the raw input table. A million rows can exceed device memory once these are included, particularly for wide rows or multiple limbs.\n\n## 6. Performance claim\n\nA million-row input contains at least one million row encodings’ worth of data to read, commit to, and constrain. Whether that fits under two seconds depends heavily on row width, key handling, commitment type, GPU, and what the timer includes. In particular:\n\n- unrestricted keys can make equality tests or sorting/permutation checks expensive;\n- ZK blinding and commitment generation add work;\n- proving and verification time are different metrics;\n- precommitted data and amortized commitments can change the result substantially;\n- host-to-device transfer and proof serialization may be material.\n\nA credible target therefore needs a benchmark specification: exact query and schema, key domain/cardinality, commitment scheme and curve, ZK construction, hardware, output size, and timing boundary. Then measure commitment, proving, and verification separately. Without those details, the architecture can be specified, but the **under-two-second guarantee cannot**."
+          }
+        ]
+      }
+    ]
+  }
+}

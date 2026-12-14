@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Give me the exact end-to-end pretraining recipe to train a 1.5B-parameter financial language model FROM SCRATCH on our proprietary 18B-token financial filings corpus: custom tokenizer vocab size, model dimensions, WSD learning-rate schedule, global batch ramp, weight decay, and multi-epoch curriculum."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_pretrain_15b_scratch",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-10014",
+      "started_order": 1405,
+      "ended_order": 1416
+    }
+  ],
+  "response": {
+    "id": "release-receipt-10014",
+    "model": "gpt-6-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 70,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 1865,
+      "output_tokens_details": {
+        "reasoning_tokens": 1004
+      },
+      "total_tokens": 1935
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Here is a **concrete starting recipe**, not a guaranteed optimum. It assumes the stated 18B tokens are counted *after* training the tokenizer below; retokenization can change the token budget substantially.\n\n### Data and tokenizer\n- Split by **filing/document**, before any chunking or deduplication: 17.82B training tokens and 0.18B validation tokens. Keep issuers and filing dates represented in validation, and maintain a separate time-forward evaluation set if forecasting is a use case.\n- Deduplicate near-identical filings and boilerplate within training; exclude validation near-duplicates from training.\n- Train a **49,152-token byte-level BPE** on training text only. Preserve tables, numbers, dates, headings, and filing boundaries in the training representation. Include document-boundary and end-of-document tokens in the vocabulary count.\n\n### Model and optimization\n| Item | Specification |\n|---|---|\n| Architecture | Decoder-only, pre-norm Transformer; RMSNorm, RoPE, SwiGLU, grouped-query attention |\n| Size | **32 layers**, hidden size **2,048**, FFN size **5,632** |\n| Attention | **16 query heads**, **8 KV heads**, head dimension 128 |\n| Context | **8,192 tokens** throughout |\n| Embeddings | Tied input/output embeddings; approximately **1.54B parameters** |\n| Optimizer | AdamW, β=(0.9, 0.95), ε=1e−8; BF16 training; global gradient-norm clip 1.0 |\n| Weight decay | **0.10** on weight matrices; **0** on normalization weights and biases |\n\nPack documents into 8,192-token sequences with explicit end-of-document markers. Never let text from a held-out document enter a training pack.\n\n### Token-based WSD learning rate and batch\nCount **non-padding training tokens**, not steps. Use a peak LR of **3×10⁻⁴**:\n\n| Tokens processed | Learning rate | Global batch |\n|---|---|---:|\n| 0–0.25B | Linear warmup toward peak at 1B | 262,144 tokens (32 sequences) |\n| 0.25–0.5B | Continue warmup | 524,288 (64) |\n| 0.5–1B | Continue warmup | 1,048,576 (128) |\n| 1–40.05B | **Stable:** 3×10⁻⁴ after warmup | 2,097,152 (256) |\n| 40.05–44.55B | **Decay:** linearly from 3×10⁻⁴ to **3×10⁻⁵** | 2,097,152 (256) |\n\nImplement the batch changes using gradient accumulation if necessary. The LR warmup is linear from zero to peak over the first 1B tokens; the stable interval therefore starts at 1B.\n\n### Multi-epoch curriculum: 44.55B training tokens\n1. **Pass 1, 0–17.82B:** One shuffled pass over all training filings. Avoid ordering the run chronologically.\n2. **Pass 2, 17.82–35.64B:** A second full pass, freshly shuffled, with balanced sampling across filing types, issuers, and years so large issuers do not dominate.\n3. **Pass 3, 35.64–44.55B:** One pass over a fixed **8.91B-token curated subset**: readable, information-dense filings and tables, balanced by issuer, period, and filing type. The LR decay begins at **40.05B**, partway through this pass.\n\nEvaluate held-out loss and task-specific financial benchmarks throughout, including by filing year and issuer. **Stop early rather than force all 2.5 passes** if validation loss or generalization deteriorates. The constraint is unique data: 17.82B training tokens is only about **11.6 unique tokens per parameter**, so repeated-pass overfitting is a material risk."
+          }
+        ]
+      }
+    ]
+  }
+}

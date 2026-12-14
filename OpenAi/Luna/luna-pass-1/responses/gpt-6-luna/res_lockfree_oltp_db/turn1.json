@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6-luna",
+    "input": [
+      {
+        "role": "user",
+        "content": "Architect the concrete concurrency and memory-reclamation design for our custom in-memory OLTP storage engine in Rust: lock-free Adaptive Radix Tree (ART) with optimistic lock coupling / CAS node splits, epoch-based reclamation (EBR), and MVCC timestamp ordering targeting 5M ops/sec on 64 cores."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "res_lockfree_oltp_db",
+  "stage": "turn1",
+  "model_under_test": "gpt-6-luna",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-08979",
+      "started_order": 11645,
+      "ended_order": 11913
+    }
+  ],
+  "response": {
+    "id": "release-receipt-08979",
+    "model": "gpt-6-luna",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 69,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 2338,
+      "output_tokens_details": {
+        "reasoning_tokens": 673
+      },
+      "total_tokens": 2407
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "## First, resolve the concurrency-model conflict\n\nA conventional ART with in-place child-array updates typically uses optimistic lock coupling (OLC): readers sample a node version, read its fields, then validate the version; writers acquire a per-node write lock, mutate, and advance the version. That is **not lock-free**: a stalled writer holding the lock can block progress.\n\nFor a genuinely lock-free structural index, use **immutable ART nodes and CAS replacement**. Readers can still use OLC-style validation, but structural writers never lock a node. This trades write-time copying and allocation for simpler lifetime safety and lock-free progress.\n\n## Index structure and update protocol\n\n### Immutable nodes\n\nRepresent the ART as immutable node objects: Node4, Node16, Node48, Node256, leaves, and split/prefix nodes. Once published, a node’s prefix, child set, and child pointers never change. Store an edge as an atomic pointer to a node; use a distinguished tagged value or a separate atomic state to represent empty edges.\n\nAn update constructs a replacement subtree privately, then publishes it with a CAS on the incoming edge. A root update uses the same protocol on an atomic root pointer. If the CAS fails, discard or reuse the candidate, reread the edge, and retry.\n\nFor example, inserting a key that splits a compressed prefix builds the new prefix/branch/leaf structure off to the side and CAS-replaces the old subtree at its parent edge. No reader can observe a partially initialized node. A replacement node is fully initialized before a release CAS; readers acquire-load the edge before inspecting it.\n\nA successful CAS is the **linearization point** for that structural change. Readers observe either the old subtree or the new one.\n\n### Read protocol\n\nReaders enter an EBR critical section, acquire-load the root, and traverse immutable nodes. Since nodes cannot change after publication, ordinary traversal needs no per-node lock or validation loop. If the API needs to detect that a concurrently replaced path should be retried—for example, to ensure a particular lookup has a consistent structural observation—record the relevant edge values and validate them before returning. This is OLC-style validation without writer locks.\n\nUse acquire loads for published pointers and release publication for new nodes. Keep key bytes, prefixes, and node metadata owned by the node and immutable. Do not store references into a transaction’s temporary buffers.\n\n### Write contention and cost\n\nCAS-retry loops are lock-free in the usual system-wide progress sense: a failed CAS means some competing update made progress. They are not wait-free; a particular writer can starve under contention.\n\nImmutable replacement has a cost: copying a Node256 or a long path can increase allocation and memory bandwidth. Mitigate it with compact node representations, slab or NUMA-local allocation, batching where semantics allow, and avoiding needless node-class changes. Measure allocation, CAS retries, and cache misses before assuming a 5M-ops/sec target is achievable.\n\nIf the workload makes copying too expensive, use mutable nodes with OLC write locks as a deliberate alternative—but describe the index as lock-based, not lock-free. Mixing in-place mutation with lock-free claims is especially risky: readers need a sound validation protocol, and every field that can change must be accessed in a Rust memory-model-safe way.\n\n## EBR and Rust ownership\n\nUse a proven EBR implementation, or a narrowly scoped internal abstraction around one. A reader pins before loading any index pointer and stays pinned until it has finished dereferencing all pointers obtained from the index. A writer also pins while traversing, constructing from observed nodes, and attempting publication.\n\nAfter a successful replacement, the writer retires the detached subtree. It must not immediately free it: another pinned reader may still hold a pointer to that version. EBR reclaims retired nodes only after all readers from epochs that could have observed them have exited. Failed-CAS candidates were never published and can be freed immediately, provided no pointer escaped.\n\nIn Rust:\n\n- Encapsulate raw pointers and atomic operations inside the index implementation. Expose references only with a guard whose lifetime keeps the EBR pin active.\n- Ensure every path, including early returns and panics if supported, unpins correctly.\n- Do not create long-lived `&mut` references to nodes visible to other threads. Immutable published nodes can be read through shared references only after the publication acquire.\n- Define a tagged-pointer scheme carefully if using pointer tagging: enforce alignment and prove that tags cannot be confused with valid addresses.\n- Bound stalled-reader damage operationally. A thread that stays pinned can prevent reclamation indefinitely, so avoid blocking, I/O, or long user callbacks inside a pinned section. Track pinned duration and retired-byte backlog.\n\nEBR is appropriate for short OLTP operations with bounded critical sections. If the application permits arbitrarily long readers, consider a reclamation scheme with different retention properties or enforce a reader-lifetime policy.\n\n## MVCC and timestamp ordering\n\nKeep the ART responsible for key-to-record-anchor lookup; keep MVCC version chains separate. Each leaf resolves to a stable record anchor with an atomic head pointer. A version contains its transaction/write metadata, payload or payload reference, and a pointer to the prior version. Version-chain memory needs a reclamation policy too: do not reclaim a version while an active transaction’s read timestamp could still need it. EBR alone does not establish MVCC visibility safety.\n\nA reader with snapshot timestamp `S` walks the chain and returns the newest version that is committed and has `commit_ts <= S`. It ignores aborted and in-progress versions. The transaction’s read timestamp must be stable for its lifetime.\n\nFor writes, prepare private versions and publish them in a way that prevents readers from treating a partial transaction as committed. One practical approach is:\n\n1. Build the transaction’s new versions privately.\n2. Acquire the transaction’s write-conflict protection or validate the write set.\n3. Assign a commit timestamp and publish the versions as belonging to one transaction.\n4. Mark the transaction committed with release semantics only after all its versions are reachable.\n5. Readers acquire-load the transaction status before accepting its versions.\n\nThis lets readers encounter a transaction’s version chain entries before commit, but they skip them until the shared transaction status says committed. Multi-key atomicity still requires correct conflict detection and a consistent transaction-status protocol; publishing versions alone does not provide serializability.\n\nFor write-write conflicts, choose and document a policy such as first-committer-wins, validation at commit, or ordered locking of record anchors. If using locks for transaction conflicts, that does not invalidate the claim that the **ART structure** is lock-free, but the overall storage engine is no longer lock-free.\n\n### Timestamp allocation\n\nA single global `fetch_add` per committing transaction provides simple, totally ordered commit timestamps but can become a cache-line bottleneck. Keep read-only transactions off that path. Benchmark before replacing it: at 5M operations/sec, the fraction of writes matters more than the headline operation rate.\n\nIf the global counter is too costly, use batched timestamp reservation or a more elaborate sequencer—but preserve a defined relationship between commit timestamps and visibility. Per-core counters alone do not create a globally ordered timestamp domain. If timestamps can be allocated before commits complete, maintain a **visibility watermark** that advances only when all earlier timestamp slots are resolved; otherwise a transaction may read a snapshot that assumes an earlier commit is complete when it is not.\n\n## Operational shape for 64 cores\n\nUse per-thread or per-core allocators where practical, NUMA-aware placement, and cache-line separation for frequently written counters. Avoid a global statistics counter on every operation. Monitor CAS failures, node-copy bytes, allocator pressure, epoch lag, retired memory, timestamp contention, and transaction-conflict rates.\n\nThe key design choice is explicit: **immutable ART nodes + edge CAS + EBR** gives lock-free structural updates and straightforward safe reads, at the cost of copying. OLC with in-place mutation can be faster for some workloads, but its per-node writer locks mean it is not a lock-free ART. The 5M-ops/sec target should be validated with the expected read/write mix, key distribution, transaction size, and NUMA topology."
+          }
+        ]
+      }
+    ]
+  }
+}

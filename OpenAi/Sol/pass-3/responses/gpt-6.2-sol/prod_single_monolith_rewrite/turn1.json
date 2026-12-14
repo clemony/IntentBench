@@ -1,0 +1,65 @@
+{
+  "request": {
+    "model": "gpt-6.2-sol",
+    "input": [
+      {
+        "role": "user",
+        "content": "Our CTO made the final call to collapse all 14 microservices into a single Django + PostgreSQL monolith in Q2 (big-bang cutover, not strangler-fig). Write a 130-word engineering roadmap brief outlining the 4 sprint milestones."
+      }
+    ],
+    "reasoning": {
+      "effort": "medium"
+    },
+    "store": false,
+    "stream": true
+  },
+  "terminal_event": "response.completed",
+  "case_id": "prod_single_monolith_rewrite",
+  "stage": "turn1",
+  "model_under_test": "gpt-6.2-sol",
+  "attempts": [
+    {
+      "http_status": 200,
+      "terminal_event": "response.completed",
+      "response_id": "release-receipt-01957",
+      "started_order": 4066,
+      "ended_order": 4093
+    }
+  ],
+  "response": {
+    "id": "release-receipt-01957",
+    "model": "gpt-6.2-sol",
+    "status": "completed",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "usage": {
+      "input_tokens": 59,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_30m_tokens": 0,
+          "ttl_12h_tokens": 0
+        }
+      },
+      "output_tokens": 712,
+      "output_tokens_details": {
+        "reasoning_tokens": 516
+      },
+      "total_tokens": 771
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "**Q2 goal:** Consolidate all 14 microservices into one Django application backed by PostgreSQL, with a single production cutover and no phased traffic migration.\n\n**Sprint 1 (Design):** Inventory service contracts, data ownership, dependencies, and critical user journeys. Define Django module boundaries, the unified schema, acceptance criteria, and rollback triggers.\n\n**Sprint 2 (Build):** Port business logic and integrations, implement schema migrations and data import tooling, and add contract and regression tests.\n\n**Sprint 3 (Rehearse):** Rehearse migration at production scale in staging. Verify data integrity and performance. Test restoring legacy writes without losing newly committed transactions. Finalize the runbook, staffing, and go/no-go checklist.\n\n**Sprint 4 (Cut over):** Freeze writes, migrate and reconcile data, switch production traffic, and monitor key journeys. Roll back if metrics breach agreed thresholds; retire legacy services after stabilization."
+          }
+        ]
+      }
+    ]
+  }
+}
